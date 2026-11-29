@@ -19,6 +19,7 @@
   <script defer src="./mis_indicators.js"></script>
   <script defer src="./mis_indicator_settings.js"></script>
   <script defer src="./mis_overview_chart_data.js"></script>
+  <script defer src="./mis_overview_interaction.js"></script>
   <script defer src="./mis_overview.js"></script>
   <script defer src="./mis_workspace.js"></script>
   <script defer src="./mis_research_ui.js"></script>
@@ -144,20 +145,31 @@
               <p id="overview-chart-empty">Đang chờ dữ liệu giá</p>
             </div>
             <p id="overview-chart-range">—</p>
-            <p id="overview-fear-status" hidden></p>
+            <div id="overview-fear-info" class="overview-indicator-heading" hidden>
+              <p id="overview-fear-status" hidden></p>
+              <details id="overview-fear-note" class="overview-indicator-note">
+                <summary aria-label="Giải thích Fear &amp; Greed">*</summary>
+                <p>Nguồn Alternative.me. Chỉ số tâm lý thị trường BTC dùng trục 0–100 bên trái. Mỗi nến lấy quan sát cuối cùng trong kỳ UTC đã đóng. Kỳ thiếu quan sát để trống.</p>
+              </details>
+            </div>
+            <output id="overview-chart-point" class="overview-chart-point" aria-live="polite" hidden></output>
             <section id="overview-mfi-panel" class="overview-indicator" aria-label="Biểu đồ MFI" hidden>
-              <h3>MFI</h3>
+              <div class="overview-indicator-heading">
+                <h3 id="overview-mfi-status">MFI (14) (20/80)</h3>
+                <details id="overview-mfi-note" class="overview-indicator-note">
+                  <summary aria-label="Giải thích MFI">*</summary>
+                  <p>MFI đo áp lực mua và bán dựa trên biến động giá điển hình và khối lượng giao dịch. Giá trị ở hoặc dưới ngưỡng thấp gợi ý quá bán. Giá trị ở hoặc trên ngưỡng cao gợi ý quá mua. Cần đủ nến có khối lượng để tính.</p>
+                </details>
+              </div>
               <div class="overview-plot overview-indicator-plot">
                 <canvas id="overview-mfi-chart" role="img" aria-label="Biểu đồ MFI"></canvas>
               </div>
-              <p id="overview-mfi-status"></p>
             </section>
             <section id="overview-rsi-panel" class="overview-indicator" aria-label="Biểu đồ RSI" hidden>
-              <h3>RSI</h3>
+              <h3 id="overview-rsi-status">RSI (14) (30/70)</h3>
               <div class="overview-plot overview-indicator-plot">
                 <canvas id="overview-rsi-chart" role="img" aria-label="Biểu đồ RSI"></canvas>
               </div>
-              <p id="overview-rsi-status"></p>
             </section>
           </section>
           <section class="overview-card" aria-labelledby="zone-title">

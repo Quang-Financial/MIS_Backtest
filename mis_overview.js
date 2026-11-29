@@ -71,24 +71,22 @@ const MISOverview = (() => {
     at('chart-empty').textContent = 'Chưa có nến ' + frameNames[timeframe] + ' đầy đủ đã đóng.';
     at('chart-range').textContent = visible.length ? date(visible[0].t) + ' → ' +
       date(visible.at(-1).end - dayMs) + ' · UTC · Giá đóng ' + priceLabel(visible.at(-1).c) : '—';
+    at('fear-info').hidden = !settings.fear;
     at('fear-status').hidden = !settings.fear;
+    if (!settings.fear) at('fear-note').open = false;
+    const lastFear = chart.fear.at(-1);
     at('fear-status').textContent = settings.fear ?
-      'Fear & Greed · Alternative.me · Tâm lý thị trường BTC' +
-      (asset !== 'BTC' ? ' tham chiếu cho ' + asset : '') +
-      ' · Trục trái 0–100. Dùng quan sát cuối trong kỳ sau khi ngày UTC của quan sát kết thúc.' +
-      ' Kỳ thiếu quan sát để trống.' + (chart.fear.some(Number.isFinite) ? '' : ' Chưa có dữ liệu trên khung này.') : '';
+      'Fear & Greed: ' + (Number.isFinite(lastFear) ? format(lastFear) : '—') +
+      ' · Khung ' + frameNames[timeframe] + (asset && asset !== 'BTC' ? ' · Tham chiếu BTC' : '') : '';
     for (const name of ['mfi', 'rsi']) {
       at(name + '-panel').hidden = !settings[name];
       if (!settings[name]) continue;
-      const values = chart[name];
-      const last = values.at(-1);
-      const summary = name.toUpperCase() + '(' + settings[name + 'Period'] + ') · ' +
-        settings[name + 'Low'] + ' / ' + settings[name + 'High'];
-      const missing = name === 'mfi' && visible.some(bar => bar.v === null);
-      at(name + '-status').textContent = summary +
-        (Number.isFinite(last) ? ' · Gần nhất ' + format(last) : ' · Chưa đủ dữ liệu cho giá trị ở nến cuối') +
-        (missing ? ' · Thiếu khối lượng ở một số nến' : '');
+      const last = chart[name].at(-1);
+      at(name + '-status').textContent = name.toUpperCase() + ' (' + settings[name + 'Period'] + ') (' +
+        settings[name + 'Low'] + '/' + settings[name + 'High'] + '): gần nhất ' +
+        (Number.isFinite(last) ? format(last) : '—');
     }
+    chartInspector.update(asset, chart);
     draw();
   }
 
@@ -204,8 +202,8 @@ const MISOverview = (() => {
       ctx.fillStyle = '#75470d';
       ctx.fillText('EMA200W', left + 4, top + 12);
     }
-    if (settings.fear) {
-      const fearY = yScale(view, 0, 100);
+    const fearY = settings.fear ? yScale(view, 0, 100) : null;
+    if (fearY) {
       const observed = [0, 25, 50, 75, 100];
       ctx.textAlign = 'right';
       ctx.fillStyle = '#475e68';
@@ -214,6 +212,7 @@ const MISOverview = (() => {
       drawSeries(view, bars, fear, fearY, fearColor, Math.min(2.6, Math.max(1.5, step / 3)));
     }
     timeLabels(view, bars);
+    chartInspector.overlay('price', view, y, fearY);
   }
 
   function drawOscillator(name, color) {
@@ -232,6 +231,7 @@ const MISOverview = (() => {
     ctx.setLineDash([]);
     drawSeries(view, bars, chart[name], y, () => color, 1.4);
     timeLabels(view, bars);
+    chartInspector.overlay(name, view, y);
   }
 
   function draw() {
@@ -396,6 +396,11 @@ const MISOverview = (() => {
     refresh();
   }
 
+  const chartInspector = MISOverviewInteraction.create({
+    canvases: { price: at('chart'), mfi: at('mfi-chart'), rsi: at('rsi-chart') },
+    output: at('chart-point'),
+    redraw: draw,
+  });
   const resize = new ResizeObserver(draw);
   for (const id of ['chart', 'mfi-chart', 'rsi-chart']) resize.observe(at(id));
   at('chart-frame').addEventListener('change', updateChart);

@@ -3,6 +3,8 @@ const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const { gunzipSync } = require('node:zlib');
 const { chromium, webkit } = require('playwright');
+const { aggregate, alignFear } = require('../mis_overview_chart_data');
+const { calculateMFI, calculateRSI } = require('../mis_indicators');
 
 const origin = 'http://127.0.0.1:8765';
 const assets = ['BTC', 'ETH', 'BNB', 'SOL', 'LINK', 'AVAX', 'SUI', 'OKB'];
@@ -15,6 +17,15 @@ const market = Object.fromEntries(assets.map(coin => [
 const fear = fixture('fear-alternative-me.json.gz');
 const clock = Date.UTC(2026, 10, 25, 12);
 const settingsKey = 'mis.overview.indicatorSettings.v1';
+const dayMs = 86400000;
+const fixtureVolume = time => 100 + (time / dayMs) % 71;
+const date = time => new Date(time).toISOString().slice(0, 10);
+const valueFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
+const legacyBTC = JSON.parse(readFileSync(path.join(__dirname, '..', 'btc_bitstamp_preokx.json'))).bars
+  .filter(([time]) => time < market.BTC[0].t).map(([t, o, h, l, c]) => ({ t, o, h, l, c }));
+const btcDays = legacyBTC.concat(market.BTC.map(bar => ({ ...bar, source: 'OKX BTC/USDT' })));
+const btcVolumes = new Map(market.BTC.map(bar => [bar.t, fixtureVolume(bar.t)]));
+const fearObservations = new Map(fear.data.map(row => [date(Number(row.timestamp) * 1000), Number(row.value)]));
 
 async function setup(context) {
   await context.addInitScript(fixed => { Date.now = () => fixed; }, clock);
@@ -31,7 +42,7 @@ async function setup(context) {
     if (!url.pathname.endsWith('/history-candles')) return route.abort();
     const after = Number(url.searchParams.get('after')) || Infinity;
     const data = bars.filter(bar => bar.t < after).slice(-100).reverse().map(bar => [
-      bar.t, bar.o, bar.h, bar.l, bar.c, 100 + (bar.t / 86400000) % 71, 0, 0, 1
+      bar.t, bar.o, bar.h, bar.l, bar.c, fixtureVolume(bar.t), 0, 0, 1
     ].map(String));
     // Repo OHLC fixtures omit volume. Supply deterministic test volume in the OKX slot.
     return route.fulfill({ json: { code: '0', data } });
@@ -72,6 +83,105 @@ async function fearColorsPresent(page) {
 
 async function visible(page, id, expected) {
   await page.locator(id).waitFor({ state: expected ? 'visible' : 'hidden' });
+}
+
+function expectedChart(frame) {
+  const bars = aggregate(btcDays, btcVolumes, frame, clock);
+  const candles = [];
+  const closes = [];
+  const indices = bars.map((bar, index) => {
+    if (index && bars[index - 1].end !== bar.t) {
+      candles.push(null);
+      closes.push(null);
+    }
+    closes.push(bar.c);
+    return candles.push({ high: bar.h, low: bar.l, close: bar.c, volume: bar.v }) - 1;
+  });
+  const mfi = calculateMFI(candles);
+  const rsi = calculateRSI(closes);
+  const fearValues = alignFear(bars, fearObservations);
+  return bars.map((bar, index) => ({
+    ...bar, mfi: mfi[indices[index]], rsi: rsi[indices[index]], fear: fearValues[index],
+  })).slice(-180);
+}
+
+async function exerciseIndicatorUX(page, mobile) {
+  const frame = page.locator('#overview-chart-frame');
+  const prices = page.locator('#overview-chart');
+  const mfi = page.locator('#overview-mfi-chart');
+  const rsi = page.locator('#overview-rsi-chart');
+  const point = page.locator('#overview-chart-point');
+  const fearSummary = page.locator('#overview-fear-status');
+  const mfiSummary = page.locator('#overview-mfi-status');
+  const rsiSummary = page.locator('#overview-rsi-status');
+
+  for (const period of ['D', 'W', 'M']) {
+    await frame.selectOption(period);
+    const latest = expectedChart(period).at(-1);
+    assert.match(await fearSummary.textContent(), /^Fear & Greed:\s*\d/);
+    assert.ok((await fearSummary.textContent()).includes(': ' + valueFormat.format(latest.fear)));
+    assert.match(await mfiSummary.textContent(), /^MFI\s*\(14\)\s*\(20\s*\/\s*80\)\s*:\s*gần nhất/i);
+    assert.match(await rsiSummary.textContent(), /^RSI\s*\(14\)\s*\(30\s*\/\s*70\)\s*:\s*gần nhất/i);
+    assert.ok((await mfiSummary.textContent()).includes(valueFormat.format(latest.mfi)));
+    assert.ok((await rsiSummary.textContent()).includes(valueFormat.format(latest.rsi)));
+  }
+  assert.ok((await mfiSummary.boundingBox()).y < (await mfi.boundingBox()).y);
+  assert.ok((await rsiSummary.boundingBox()).y < (await rsi.boundingBox()).y);
+
+  const notes = [
+    ['#overview-fear-note', /quan sát|nguồn/i],
+    ['#overview-mfi-note', /áp lực mua\/bán|áp lực mua và bán|áp lực mua hoặc bán/i],
+  ];
+  for (const [selector, expected] of notes) {
+    const details = page.locator(selector);
+    const toggle = details.locator('summary');
+    assert.match(await toggle.textContent(), /\*/);
+    assert.equal(await details.evaluate(node => node.open), false);
+    await toggle[mobile ? 'tap' : 'click']();
+    assert.equal(await details.evaluate(node => node.open), true);
+    const explanation = await details.textContent();
+    assert.match(explanation, expected);
+    if (selector.includes('mfi')) {
+      assert.match(explanation, /quá bán/i);
+      assert.match(explanation, /quá mua/i);
+      assert.match(explanation, /khối lượng|volume/i);
+    }
+    await toggle[mobile ? 'tap' : 'click']();
+    assert.equal(await details.evaluate(node => node.open), false);
+  }
+
+  const month = expectedChart('M');
+  const chartIds = ['#overview-chart', '#overview-mfi-chart', '#overview-rsi-chart'];
+  async function clickBar(canvas, index) {
+    const box = await canvas.boundingBox();
+    const x = 36 + (box.width - 106) * (index + .5) / month.length;
+    await canvas[mobile ? 'tap' : 'click']({ position: { x, y: box.height / 2 } });
+    const bar = month[index];
+    const output = await point.textContent();
+    assert.ok(await point.isVisible());
+    assert.ok(output.includes(date(bar.t)) && output.includes(date(bar.end - dayMs)), output);
+    for (const [label, expected] of [['MFI', bar.mfi], ['RSI', bar.rsi], ['Fear & Greed', bar.fear]]) {
+      assert.ok(output.includes(label + ': ' + valueFormat.format(expected)), output);
+    }
+    assert.ok(output.includes('Đóng') && output.includes(valueFormat.format(bar.c)), output);
+  }
+  assert.ok(await point.isHidden(), 'A new frame should clear point selection');
+  const unselected = await Promise.all(chartIds.map(id => readCanvas(page, id)));
+  await clickBar(prices, month.length - 6);
+  const selected = await Promise.all(chartIds.map(id => readCanvas(page, id)));
+  selected.forEach((canvas, index) => assert.notEqual(canvas, unselected[index], chartIds[index]));
+  await clickBar(mfi, month.length - 5);
+  await clickBar(rsi, month.length - 4);
+
+  if (!mobile) {
+    await rsi.press('End');
+    assert.ok((await point.textContent()).includes(date(month.at(-1).t)));
+    await rsi.press('ArrowLeft');
+    assert.ok((await point.textContent()).includes(date(month.at(-2).t)));
+    await rsi.press('Escape');
+    assert.ok(await point.isHidden());
+    await clickBar(prices, month.length - 4);
+  }
 }
 
 async function exercise(page, device, mobile) {
@@ -188,10 +298,13 @@ async function exercise(page, device, mobile) {
   await visible(page, '#overview-rsi-panel', true);
   await visible(page, '#overview-fear-status', true);
 
+  await exerciseIndicatorUX(page, mobile);
   if (process.env.MIS_V180_SCREENSHOTS) {
     await page.screenshot({ path: process.env.MIS_V180_SCREENSHOTS + '-' + device + '.png',
       fullPage: true, scale: 'css' });
   }
+  await frame.selectOption('D');
+  assert.ok(await page.locator('#overview-chart-point').isHidden());
   const assetSelector = page.locator('#workspace-asset');
   assert.deepEqual(await assetSelector.locator('option').allTextContents(), assets);
   const chartByAsset = new Set();
@@ -199,11 +312,11 @@ async function exercise(page, device, mobile) {
     await assetSelector.selectOption(coin);
     await chartReady(page, coin);
     chartByAsset.add(await readCanvas(page));
-    if (coin !== 'BTC') assert.match(await page.locator('#overview-fear-status').textContent(), /BTC/);
+    if (coin !== 'BTC') assert.match(await page.locator('#overview-fear-note').textContent(), /BTC/);
   }
   assert.equal(chartByAsset.size, mobile ? 1 : assets.length);
   assert.deepEqual(errors, [], device + ' uncaught page errors');
-  console.log(device + ': layout, chart D/W/M, asset changes, indicator settings, and storage isolation passed.');
+  console.log(device + ': layout, chart D/W/M, synchronized point selection, indicator summaries, assets, settings, and storage isolation passed.');
 }
 
 async function main() {

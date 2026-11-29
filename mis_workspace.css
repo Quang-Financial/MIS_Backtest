@@ -65,6 +65,15 @@ iframe{min-height:0;vertical-align:top}
 .overview-indicator{margin-top:12px}
 .overview-indicator h3{margin:0 0 5px;font-size:.9rem}
 .overview-plot canvas{display:block;width:100%;height:100%}
+.overview-plot canvas[tabindex]{cursor:crosshair}
+.overview-plot canvas:focus-visible{outline:2px solid #244c60;outline-offset:2px;border-radius:8px}
+.overview-indicator-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 8px;margin-bottom:4px}
+.overview-indicator-heading > :is(h3,p){margin:0}
+.overview-indicator-note{display:contents}
+.overview-indicator-note summary{display:inline-grid;place-items:center;min-width:34px;min-height:34px;cursor:pointer;color:#24566a;font-weight:700;list-style:none}
+.overview-indicator-note summary::-webkit-details-marker{display:none}
+.overview-indicator-note > p{flex-basis:100%;margin:0 0 5px;color:#475e68}
+.overview-chart-point:not([hidden]){display:block;margin:6px 0;padding:7px 9px;border:1px solid #c2d2d8;border-radius:6px;background:#eef4f5;font-size:.84rem;line-height:1.45}
 #overview-chart-empty{position:absolute;inset:0;display:grid;place-items:center}
 #overview-chart-range,.overview-card p,.overview-frames p{font-size:.86rem}
 .overview-zones{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;list-style:none;padding:0;margin:8px 0}
