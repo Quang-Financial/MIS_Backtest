@@ -22,7 +22,8 @@ jobs:
           for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8765/index.html >/dev/null && break; sleep 1; done
           node tests/browser-smoke.cjs
           mkdir -p /tmp/mis-v180-screenshots /tmp/mis-v181-research
-          git worktree add --detach /tmp/mis-v180-release-reference 618d8546b9a17bc2a6822ca9e2109e08b0ab9524
+          git fetch --depth=1 origin 618d8546b9a17bc2a6822ca9e2109e08b0ab9524
+          git worktree add --detach /tmp/mis-v180-release-reference FETCH_HEAD
           python3 -m http.server 8766 --bind 127.0.0.1 --directory /tmp/mis-v180-release-reference > /tmp/mis-v180-reference-http.log 2>&1 &
           for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8766/index.html >/dev/null && break; sleep 1; done
           MIS_V180_REFERENCE_URL=http://127.0.0.1:8766 MIS_V181_SCREENSHOTS=/tmp/mis-v181-research node tests/v181-research-browser.cjs
