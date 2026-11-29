@@ -42,12 +42,17 @@ async function audit(browser, viewport) {
   };
   try {
     await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
-    const page = await context.newPage();
+    let page = await context.newPage();
     await page.goto(origin + '/index.html');
     await page.waitForFunction(async cache => {
       const registration = await navigator.serviceWorker.getRegistration();
-      return Boolean(registration?.active) && (await caches.keys()).includes(cache);
+      return Boolean(registration?.active) && navigator.serviceWorker.controller === registration.active &&
+        (await caches.keys()).includes(cache);
     }, oldCache);
+    // The registration page reloads when it first becomes controlled. Use a new
+    // tab for storage checks after the controller has settled.
+    await page.close();
+    page = await context.newPage();
 
     await page.goto(origin + '/ces_auto.html');
     await page.evaluate(async ({ auto, config }) => {
@@ -74,8 +79,12 @@ async function audit(browser, viewport) {
     });
     await page.waitForFunction(async ({ oldCache, newCache }) => {
       const keys = await caches.keys();
-      return keys.includes(newCache) && !keys.includes(oldCache);
+      const registration = await navigator.serviceWorker.getRegistration();
+      return keys.includes(newCache) && !keys.includes(oldCache) &&
+        Boolean(registration?.active) && navigator.serviceWorker.controller === registration.active;
     }, { oldCache, newCache });
+    await page.close();
+    page = await context.newPage();
 
     await page.goto(origin + '/ces_auto.html');
     assert.deepEqual(await page.evaluate(() => autoStore()), fixtures.auto);
