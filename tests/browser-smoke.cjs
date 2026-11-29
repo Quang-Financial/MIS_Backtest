@@ -26,9 +26,9 @@ async function disclosure(page, control, screen, device) {
 }
 (async()=>{
  for(const [name,engine,viewport] of [['desktop',chromium,{width:1440,height:900}],['mobile-webkit',webkit,{width:414,height:896}]]){
-  const browser=await engine.launch();
+  const browser=await engine.launch(process.env.MIS_V180_SYSTEM_CHROME==='1' && engine===chromium?{channel:'chrome'}:{});
   try{
-   const context=await browser.newContext({viewport,hasTouch:name!=='desktop'});
+   const context=await browser.newContext({viewport,hasTouch:name!=='desktop',serviceWorkers:'block'});
    const page=await context.newPage();
    const errors=[];
    page.on('pageerror',e=>errors.push(e.message));
@@ -43,7 +43,8 @@ async function disclosure(page, control, screen, device) {
      assert.deepEqual(await links.allTextContents(),['Tổng quan','Bộ chỉ báo','Research','Backtest','Data Hub']);
      assert.equal(await page.locator('iframe:visible').count(),0);
      assert.equal(await page.locator('#workspace-tools button').count(),0);
-     assert.equal(await page.locator('select:visible').count(),1);
+     assert.ok(await page.locator('#workspace-asset').isVisible());
+     assert.ok(await page.locator('#overview-chart-frame').isVisible());
      await page.locator('#overview-chart').waitFor();
      assert.ok(await page.locator('#decision-title').evaluate(node=>
       Boolean(node.compareDocumentPosition(document.querySelector('#chart-title')) & Node.DOCUMENT_POSITION_FOLLOWING)));
@@ -56,7 +57,7 @@ async function disclosure(page, control, screen, device) {
      assert.equal(await page.locator('.overview-frames article').count(),3);
      assert.equal(await page.locator('#overview-gates li').count(),3);
      assert.deepEqual(await page.locator('.overview-evidence a').evaluateAll(links=>links.map(link=>link.hash)),['#indicators','#research','#backtest','#data']);
-     const columns=await page.locator('.overview-column').evaluateAll(cols=>cols.map(col=>({x:col.offsetLeft,y:col.offsetTop})));
+     const columns=await page.locator('.overview-action-grid > section').evaluateAll(cols=>cols.map(col=>({x:col.offsetLeft,y:col.offsetTop})));
      assert.ok(viewport.width>720?columns[1].x>columns[0].x:columns[1].y>columns[0].y);
      await page.waitForFunction(()=>document.querySelector('#overview-decision').textContent.startsWith('RISK ALERT'));
      assert.match(await page.locator('#overview-price').textContent(),/Chưa có dữ liệu/);
@@ -78,7 +79,12 @@ async function disclosure(page, control, screen, device) {
      await page.route(sentiment,route=>route.fulfill({json:{data:fixture.map(row=>({timestamp:String(Number(row[0])/1000),value:'20'}))}}));
      await page.route(ticker,route=>route.fulfill({json:{code:'0',data:[{last:'125.50',ts:String(Date.now()-1000)}]}}));
      await page.locator('#workspace-asset').selectOption('ETH');
-     await page.getByText('Đã cập nhật dữ liệu xác nhận.',{exact:true}).waitFor();
+     try {
+      await page.getByText('Đã cập nhật dữ liệu xác nhận.',{exact:true}).waitFor();
+     } catch(error) {
+      console.error(name,'Overview refresh:',await page.locator('#overview-status').textContent(),errors);
+      throw error;
+     }
      assert.equal(await page.locator('h1').textContent(),'Tổng quan ETH');
      assert.match(await page.locator('#overview-ema-label').textContent(),/ETH/);
      assert.match(await page.locator('#overview-price').textContent(),/USDT/);
@@ -204,7 +210,7 @@ async function disclosure(page, control, screen, device) {
        window.fetch=originalFetch;
       }
      });
-     await page.getByText('Không thể xác nhận: OKX HTTP 503',{exact:true}).waitFor();
+     await page.getByText('Không thể xác nhận CES: OKX HTTP 503',{exact:true}).waitFor();
      await page.unroute(market);
      await page.unroute(market);
      await page.unroute(sentiment);

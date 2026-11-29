@@ -322,6 +322,7 @@ function render(requested) {
   }
   overview.hidden = activeScreen !== 'overview';
   if (!overview.hidden) MISOverview.select(asset.value);
+  MISOverview.setActive(!overview.hidden);
   library.hidden = activeScreen !== 'indicators';
   research.hidden = activeScreen !== 'research';
   data.hidden = activeScreen !== 'data';

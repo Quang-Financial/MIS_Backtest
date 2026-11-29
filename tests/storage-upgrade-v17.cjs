@@ -8,7 +8,7 @@ const [previousDirectory, nextDirectory] = process.argv.slice(2);
 assert.ok(previousDirectory && nextDirectory, 'Pass the V1.6.7 and V1.7 checkout directories');
 const previous = resolve(previousDirectory);
 const next = resolve(nextDirectory);
-const oldCache = 'mis-shell-ces13-optimizer-v1670';
+const oldCache = process.env.MIS_PREVIOUS_CACHE || 'mis-shell-ces13-optimizer-v1670';
 const newCache = process.env.MIS_UPGRADE_CACHE || 'mis-shell-workspace-ces-sprint-r5-dates';
 const contentTypes = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
   '.png': 'image/png', '.json': 'application/json', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
@@ -42,22 +42,39 @@ async function audit(browser, viewport) {
   };
   try {
     await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
-    const page = await context.newPage();
+    let page = await context.newPage();
+    async function withPage(path, action, input) {
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await page.goto(origin + path);
+          return await page.evaluate(action, input);
+        } catch (error) {
+          // The app reloads on controllerchange. Repeat only if that navigation
+          // interrupted the idempotent fixture write or storage read.
+          if (attempt === 3 || !/net::ERR_ABORTED|Execution context was destroyed|Cannot find context/.test(error.message)) {
+            throw error;
+          }
+          await page.waitForLoadState('load');
+        }
+      }
+    }
     await page.goto(origin + '/index.html');
     await page.waitForFunction(async cache => {
       const registration = await navigator.serviceWorker.getRegistration();
-      return Boolean(registration?.active) && (await caches.keys()).includes(cache);
+      return Boolean(registration?.active) && navigator.serviceWorker.controller === registration.active &&
+        (await caches.keys()).includes(cache);
     }, oldCache);
+    // The registration page reloads when it first becomes controlled. Use a new
+    // tab for storage checks after the controller has settled.
+    await page.close();
+    page = await context.newPage();
 
-    await page.goto(origin + '/ces_auto.html');
-    await page.evaluate(async ({ auto, config }) => {
+    await withPage('/ces_auto.html', async ({ auto, config }) => {
       await autoStore(auto);
       CESShared.saveCommon(config);
     }, fixtures);
-    await page.goto(origin + '/ces_history.html');
-    await page.evaluate(value => historyStore(value), fixtures.historical);
-    await page.goto(origin + '/mis_datahub.html');
-    await page.evaluate(value => MISDataHub.store('imported', value), fixtures.source);
+    await withPage('/ces_history.html', value => historyStore(value), fixtures.historical);
+    await withPage('/mis_datahub.html', value => MISDataHub.store('imported', value), fixtures.source);
 
     root = next;
     await page.goto(origin + '/index.html#indicators');
@@ -74,16 +91,18 @@ async function audit(browser, viewport) {
     });
     await page.waitForFunction(async ({ oldCache, newCache }) => {
       const keys = await caches.keys();
-      return keys.includes(newCache) && !keys.includes(oldCache);
+      const registration = await navigator.serviceWorker.getRegistration();
+      return keys.includes(newCache) && !keys.includes(oldCache) &&
+        Boolean(registration?.active) && navigator.serviceWorker.controller === registration.active;
     }, { oldCache, newCache });
+    await page.close();
+    page = await context.newPage();
 
-    await page.goto(origin + '/ces_auto.html');
-    assert.deepEqual(await page.evaluate(() => autoStore()), fixtures.auto);
-    assert.deepEqual(await page.evaluate(() => CESShared.common()), fixtures.config);
-    await page.goto(origin + '/ces_history.html');
-    assert.deepEqual(await page.evaluate(() => historyStore()), fixtures.historical);
-    await page.goto(origin + '/mis_datahub.html');
-    assert.deepEqual(await page.evaluate(() => MISDataHub.store('imported')), fixtures.source);
+    const [auto, config] = await withPage('/ces_auto.html', async () => [await autoStore(), CESShared.common()]);
+    assert.deepEqual(auto, fixtures.auto);
+    assert.deepEqual(config, fixtures.config);
+    assert.deepEqual(await withPage('/ces_history.html', () => historyStore()), fixtures.historical);
+    assert.deepEqual(await withPage('/mis_datahub.html', () => MISDataHub.store('imported')), fixtures.source);
 
     await context.setOffline(true);
     await page.goto(origin + '/ces_monitor.html?coin=OKB');
@@ -103,7 +122,7 @@ async function audit(browser, viewport) {
   const binary = process.env.MIS_PACKAGED_CHROMIUM ? require('@sparticuz/chromium') : null;
   const browser = await chromium.launch(binary ? {
     executablePath: await binary.executablePath(), args: binary.args.filter(arg => arg !== '--single-process'),
-  } : {});
+  } : { channel: process.env.MIS_CHROMIUM_CHANNEL });
   try {
     const results = [];
     for (const viewport of [{ width: 1440, height: 900 }, { width: 414, height: 896 }]) {
