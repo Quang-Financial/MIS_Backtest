@@ -43,6 +43,21 @@ async function audit(browser, viewport) {
   try {
     await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     let page = await context.newPage();
+    async function withPage(path, action, input) {
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await page.goto(origin + path);
+          return await page.evaluate(action, input);
+        } catch (error) {
+          // The app reloads on controllerchange. Repeat only if that navigation
+          // interrupted the idempotent fixture write or storage read.
+          if (attempt === 3 || !/net::ERR_ABORTED|Execution context was destroyed|Cannot find context/.test(error.message)) {
+            throw error;
+          }
+          await page.waitForLoadState('load');
+        }
+      }
+    }
     await page.goto(origin + '/index.html');
     await page.waitForFunction(async cache => {
       const registration = await navigator.serviceWorker.getRegistration();
@@ -54,15 +69,12 @@ async function audit(browser, viewport) {
     await page.close();
     page = await context.newPage();
 
-    await page.goto(origin + '/ces_auto.html');
-    await page.evaluate(async ({ auto, config }) => {
+    await withPage('/ces_auto.html', async ({ auto, config }) => {
       await autoStore(auto);
       CESShared.saveCommon(config);
     }, fixtures);
-    await page.goto(origin + '/ces_history.html');
-    await page.evaluate(value => historyStore(value), fixtures.historical);
-    await page.goto(origin + '/mis_datahub.html');
-    await page.evaluate(value => MISDataHub.store('imported', value), fixtures.source);
+    await withPage('/ces_history.html', value => historyStore(value), fixtures.historical);
+    await withPage('/mis_datahub.html', value => MISDataHub.store('imported', value), fixtures.source);
 
     root = next;
     await page.goto(origin + '/index.html#indicators');
@@ -86,13 +98,11 @@ async function audit(browser, viewport) {
     await page.close();
     page = await context.newPage();
 
-    await page.goto(origin + '/ces_auto.html');
-    assert.deepEqual(await page.evaluate(() => autoStore()), fixtures.auto);
-    assert.deepEqual(await page.evaluate(() => CESShared.common()), fixtures.config);
-    await page.goto(origin + '/ces_history.html');
-    assert.deepEqual(await page.evaluate(() => historyStore()), fixtures.historical);
-    await page.goto(origin + '/mis_datahub.html');
-    assert.deepEqual(await page.evaluate(() => MISDataHub.store('imported')), fixtures.source);
+    const [auto, config] = await withPage('/ces_auto.html', async () => [await autoStore(), CESShared.common()]);
+    assert.deepEqual(auto, fixtures.auto);
+    assert.deepEqual(config, fixtures.config);
+    assert.deepEqual(await withPage('/ces_history.html', () => historyStore()), fixtures.historical);
+    assert.deepEqual(await withPage('/mis_datahub.html', () => MISDataHub.store('imported')), fixtures.source);
 
     await context.setOffline(true);
     await page.goto(origin + '/ces_monitor.html?coin=OKB');
