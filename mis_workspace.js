@@ -16,6 +16,10 @@ const overview = document.querySelector('#workspace-overview');
 const nav = document.querySelector('#workspace-nav');
 const tools = document.querySelector('#workspace-tools');
 const frames = document.querySelector('#workspace-frames');
+const researchFrames = document.querySelector('#workspace-research-frames');
+const configurationPanel = document.querySelector('#workspace-configuration');
+const evidencePanel = document.querySelector('#workspace-research-evidence');
+let singleHandoff;
 const library = document.querySelector('#workspace-library');
 const research = document.querySelector('#workspace-research');
 document.getElementById('workspace-config-export').onclick = () => {
@@ -210,24 +214,24 @@ function refineTool(doc, file) {
   if (file === 'ces_auto.html') {
     const result = get('results').closest('section');
     const setup = get('run').closest('section');
-    setup.before(result);
     collapse(doc, 'Phương pháp và kiểm toán', [result.querySelector('small'), get('researchAudit')], get('results'));
-    const thresholdFields = ['capital','mdd','mae','goal','library','import','split']
+    const thresholdFields = ['capital','library','import','split']
       .map(id => get(id)?.closest('label'));
     const indicators = doc.querySelector('[data-type]')?.closest('.grid');
-    collapse(doc, 'Cài đặt nâng cao', [...thresholdFields, indicators, get('importStatus')], get('run'));
-    result.querySelector('h3').textContent = 'Kết quả trong mẫu và ngoài mẫu';
+    collapse(doc, 'Nguồn cấu hình và dữ liệu', [...thresholdFields, get('importStatus')], get('run'));
+    if (indicators) indicators.closest('details').open = true;
+    result.querySelector('h3').textContent = 'Top 20 qua bộ lọc rủi ro';
+    result.querySelector('small').textContent = 'Xếp hạng theo mục tiêu trong mẫu; chỉ hiện ứng viên đạt giới hạn ngoài mẫu.';
+    doc.querySelector('h2').hidden = true;
+    doc.querySelector('h3').textContent = 'Không gian tìm kiếm';
+    get('run').textContent = 'Chạy Auto Research';
   }
   if (file === 'ces_optimizer.html') {
-    const result = get('results').closest('section');
-    const setup = get('mode').closest('section');
-    setup.before(result);
-    const rules = get('threshold').closest('section');
-    const factors = get('params').closest('section');
-    const run = get('run');
-    const status = get('status');
-    collapse(doc, 'Cài đặt điều kiện và bộ chỉ báo', [rules, factors]);
-    setup.append(run, status);
+    doc.querySelector('h2').hidden = true;
+    get('run').textContent = 'Chạy một cấu hình';
+    get('threshold').closest('section').append(Object.assign(doc.createElement('small'), {
+      textContent: 'Để đối chiếu với Auto Research, lần chạy áp dụng khóa BTC giảm tối thiểu 40% và đóng tuần dưới EMA200.',
+    }));
   }
   if (file === 'ces_history.html') {
     collapse(doc, 'Phương pháp kiểm chứng', [get('run').closest('section').querySelector('h3 + p')]);
@@ -334,12 +338,27 @@ function frameFor(route, container = frames) {
       }
     });
     syncAsset(doc);
+    if (route.file === 'ces_optimizer.html') deliverSingleHandoff(frame);
   });
   frame.src = route.file;
   views.set(route.file, frame);
   container.append(frame);
   return frame;
 }
+
+function deliverSingleHandoff(frame) {
+  if (!singleHandoff || !frame.contentWindow.MISSingleTest) return;
+  frame.contentWindow.MISSingleTest.open(singleHandoff);
+  singleHandoff = null;
+}
+
+window.MISResearchNavigation = {
+  openSingle(candidate) {
+    singleHandoff = structuredClone(candidate);
+    asset.value = candidate.coin;
+    openScreen('research', 'ces_optimizer.html');
+  },
+};
 
 function render(requested) {
   requested = screenId(requested);
@@ -356,7 +375,10 @@ function render(requested) {
   overview.hidden = activeScreen !== 'overview';
   if (!overview.hidden) MISOverview.select(asset.value);
   MISOverview.setActive(!overview.hidden);
-  library.hidden = activeScreen !== 'research';
+  const researching = activeScreen === 'research';
+  configurationPanel.hidden = !researching;
+  evidencePanel.hidden = !researching;
+  library.hidden = !researching;
   research.hidden = activeScreen !== 'research';
   data.hidden = activeScreen !== 'data';
   document.querySelector('#data-asset').textContent = asset.value;
@@ -369,8 +391,8 @@ function render(requested) {
     button.onclick = () => openScreen(activeScreen, route.file);
     return button;
   }));
-  const frame = selected ? frameFor(selected) : null;
-  const historyFrame = activeScreen === 'research' && historyPanel.open ? frameFor(historical, historyPanel) : null;
+  const frame = selected ? frameFor(selected, researching ? researchFrames : frames) : null;
+  const historyFrame = activeScreen === 'research' && evidencePanel.open && historyPanel.open ? frameFor(historical, historyPanel) : null;
   for (const view of views.values()) view.hidden = view !== frame && view !== historyFrame;
   if (historyFrame) {
     syncAsset(historyFrame.contentDocument);
@@ -379,6 +401,7 @@ function render(requested) {
   if (frame) {
     syncAsset(frame.contentDocument);
     frame.dispatchEvent(new Event('workspace-visible'));
+    if (selected.file === 'ces_optimizer.html') deliverSingleHandoff(frame);
   }
 }
 
@@ -389,8 +412,14 @@ asset.addEventListener('change', () => {
 window.addEventListener('mis-strategy-change', event => {
   if (event.detail.asset !== asset.value) return;
   if (!library.hidden) renderLibrary();
-  views.get('ces_optimizer.html')?.contentWindow.dispatchEvent(new Event('mis-strategy-change'));
+  if (event.detail.source !== 'ranking') {
+    views.get('ces_optimizer.html')?.contentWindow.dispatchEvent(new Event('mis-strategy-change'));
+  }
 });
+document.querySelectorAll('[data-research-panel]').forEach(link => link.addEventListener('click', () => {
+  document.getElementById(link.dataset.researchPanel).open = true;
+}));
+evidencePanel.addEventListener('toggle', () => { if (activeScreen === 'research') render('research'); });
 historyPanel.addEventListener('toggle', () => { if (activeScreen === 'research') render('research'); });
 window.addEventListener('hashchange', () => render(location.hash.slice(1)));
 window.addEventListener('popstate', () => render(location.hash.slice(1)));

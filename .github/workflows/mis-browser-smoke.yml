@@ -21,12 +21,16 @@ jobs:
           python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/mis-http.log 2>&1 &
           for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8765/index.html >/dev/null && break; sleep 1; done
           node tests/browser-smoke.cjs
-          mkdir -p /tmp/mis-v180-screenshots
+          mkdir -p /tmp/mis-v180-screenshots /tmp/mis-v181-research
+          git worktree add --detach /tmp/mis-v180-release-reference 618d8546b9a17bc2a6822ca9e2109e08b0ab9524
+          python3 -m http.server 8766 --bind 127.0.0.1 --directory /tmp/mis-v180-release-reference > /tmp/mis-v180-reference-http.log 2>&1 &
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8766/index.html >/dev/null && break; sleep 1; done
+          MIS_V180_REFERENCE_URL=http://127.0.0.1:8766 MIS_V181_SCREENSHOTS=/tmp/mis-v181-research node tests/v181-research-browser.cjs
           MIS_V180_SCREENSHOTS=/tmp/mis-v180-screenshots/overview node tests/v180-browser.cjs
           MIS_V180_SCREENSHOTS=/tmp/mis-v180-screenshots/live node tests/v180-live-browser.cjs
           git fetch --depth=1 origin e049ee1efc068f1a56b3f916990ed27cf8218d64
           git worktree add --detach /tmp/mis-v170-browser-baseline FETCH_HEAD
-          MIS_PREVIOUS_CACHE=mis-shell-workspace-research-close-r2 MIS_UPGRADE_CACHE=mis-shell-workspace-v181-001 node tests/storage-upgrade-v17.cjs /tmp/mis-v170-browser-baseline .
+          MIS_PREVIOUS_CACHE=mis-shell-workspace-research-close-r2 MIS_UPGRADE_CACHE=mis-shell-workspace-v181-002 node tests/storage-upgrade-v17.cjs /tmp/mis-v170-browser-baseline .
           mis_fixture_dir=$(mktemp -d)
           for coin in SOL AVAX LINK BNB OKB; do
             gzip -dc "tests/fixtures/${coin,,}-okx-2026-11-24.json.gz" >"$mis_fixture_dir/$coin.json"
@@ -39,4 +43,10 @@ jobs:
         with:
           name: mis-v180-overview
           path: /tmp/mis-v180-screenshots/
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mis-v181-research-comparison
+          path: /tmp/mis-v181-research/
           retention-days: 14

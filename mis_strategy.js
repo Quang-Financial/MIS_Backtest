@@ -69,9 +69,9 @@
 
   const runPrefix = asset => key + ':run:' + asset + ':';
 
-  function record(report) {
-    if (report.partial) return;
-    const { coin, mode, results, provenance, from, to } = report;
+  function ranked(report) {
+    if (report.partial) return [];
+    const { results } = report;
     const signatures = new Set();
     const eligible = results.filter(row => {
       if (row.status !== 'pass' || row.oosStatus !== 'Đạt giới hạn') return false;
@@ -80,12 +80,18 @@
       signatures.add(signature);
       return true;
     });
-    const rows = eligible.slice(0, 20)
-      .map(({ flex, rules, roi, cagr, mdd, mae }, index) => ({ flex, rules, roi, cagr, mdd, mae, mode,
-        rank: index + 1, id: provenance.runId + ':' + index, runId: provenance.runId, snapshotId: provenance.snapshotId, from, to }));
+    return eligible.slice(0, 20);
+  }
+
+  function record(report) {
+    if (report.partial) return;
+    const { coin, mode, provenance, from, to } = report;
+    const rows = ranked(report).map(({ flex, rules, roi, cagr, mdd, mae }, index) => ({ flex, rules, roi, cagr, mdd, mae, mode,
+        capital: report.capital, fee: report.fee, slippage: report.slippage,
+        inputMode: provenance.inputMode, rank: index + 1, id: provenance.runId + ':' + index, runId: provenance.runId, snapshotId: provenance.snapshotId, from, to }));
     const id = runPrefix(coin) + mode + ':' + provenance.runId;
     if (localStorage.getItem(id) === null) localStorage.setItem(id, JSON.stringify({ recordedAt: Date.now(), rows }));
-    window.dispatchEvent(new CustomEvent('mis-strategy-change', { detail: { asset: coin } }));
+    window.dispatchEvent(new CustomEvent('mis-strategy-change', { detail: { asset: coin, source: 'ranking' } }));
   }
 
   function candidates(asset) {
@@ -101,5 +107,5 @@
     return { ...state, flex: candidate.flex, rules: { ...state.rules, [candidate.mode]: candidate.rules } };
   }
 
-  root.MISStrategy = { normalizedWeights, rulesFor, read, save, model, record, candidates };
+  root.MISStrategy = { normalizedWeights, rulesFor, read, save, model, record, candidates, ranked };
 })(globalThis);

@@ -159,6 +159,7 @@ async function disclosure(page, control, screen, device) {
       await single.locator('#run').click();
       await single.getByText('Hoàn tất 1 lần test.', { exact: true }).waitFor();
       const singleResult = await single.locator('body').evaluate(() => last);
+      await single.getByRole('img', { name: /Đường vốn/ }).waitFor();
       assert.equal(singleResult.snapshotId, provenance.snapshotId);
       assert.deepEqual(singleResult.flex, provenance.base);
       const automatic = await parityPage.evaluate(async () => {
@@ -258,6 +259,7 @@ async function disclosure(page, control, screen, device) {
       localStorage.setItem('mis-ces-dynamic-v150',JSON.stringify(rows));
      },fixtureTypes);
      await page.reload();
+     await page.locator('#workspace-configuration > summary').click();
      await page.waitForFunction(()=>document.querySelectorAll('#workspace-indicator-table tbody tr').length===8);
      const rows=await page.locator('#workspace-indicator-table tbody tr').all();
      await disclosure(page,rows[0].locator('.mis-disclosure > summary'),'indicators',name);
@@ -314,6 +316,7 @@ async function disclosure(page, control, screen, device) {
      await page.locator('#paper-record').click();
      await page.locator('#paper-status').getByText(/mỗi mã một lượt/).waitFor();
      await page.reload();
+     await page.locator('#workspace-research-evidence > summary').click();
      await page.locator('#paper-positions tbody tr').first().waitFor();
      assert.equal(await page.locator('#paper-positions tbody tr').count(),1);
      const journalDownload=page.waitForEvent('download');

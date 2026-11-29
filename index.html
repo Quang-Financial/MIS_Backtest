@@ -47,6 +47,9 @@
       <div><h1 id="workspace-title"></h1><p id="workspace-description"></p></div>
       <div id="workspace-tools" aria-label="Công cụ của màn hình"></div>
     </div>
+    <div id="workspace-research-frames"></div>
+    <details id="workspace-configuration" hidden>
+      <summary>Cấu hình dùng chung và nhập/xuất JSON</summary>
     <section id="workspace-library" aria-label="Thư viện cấu hình" hidden>
       <h2>Cấu hình nghiên cứu</h2>
       <p id="workspace-config"></p>
@@ -65,6 +68,7 @@
       <h3>Ứng viên đối chứng</h3>
       <ul id="workspace-candidates"></ul>
     </section>
+    </details>
     <section id="workspace-overview" aria-label="Theo dõi thị trường">
       <div class="overview-action-grid">
         <section class="overview-card overview-action" aria-labelledby="decision-title">
@@ -209,10 +213,12 @@
         </div>
       </div>
       <nav class="overview-evidence" aria-label="Bằng chứng">
-        <a href="#research">Cấu hình chiến lược</a><a href="#research">Bằng chứng vùng mua</a>
+        <a href="#research" data-research-panel="workspace-configuration">Cấu hình chiến lược</a><a href="#research" data-research-panel="workspace-research-evidence">Bằng chứng vùng mua</a>
         <a href="#research">Kết quả kiểm định</a><a href="#data">Nguồn và chất lượng dữ liệu</a>
       </nav>
     </section>
+    <details id="workspace-research-evidence" hidden>
+      <summary>Nghiên cứu lịch sử và mô phỏng</summary>
     <section id="workspace-research" class="overview-card" hidden>
       <h2>Bằng chứng vùng mua</h2>
       <p>Nghiên cứu vùng giả thuyết từ snapshot đã ghim tại Tổng quan.</p>
@@ -304,6 +310,7 @@
         </details>
       </section>
     </section>
+    </details>
     <section id="workspace-data" class="overview-card" hidden>
       <h2>Độ phủ và chất lượng dữ liệu</h2>
       <dl class="workspace-summary">

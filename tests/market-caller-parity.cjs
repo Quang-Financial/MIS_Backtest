@@ -219,6 +219,7 @@ async function btcSprint(browser, viewport) {
     await nav.getByText('Research', { exact: true }).click();
     await page.waitForFunction(() => document.querySelector('#workspace-config-id').title.length === 64);
     assert.equal(await page.locator('#workspace-config-id').getAttribute('title'), provenance.effectiveStrategyId);
+    await page.locator('#workspace-research-evidence > summary').click();
     await page.locator('#research-run').click();
     await page.getByText(/Đã tạo hồ sơ nghiên cứu BTC/).waitFor();
     assert.equal(await page.locator('#research-context').getAttribute('title'), identity);
