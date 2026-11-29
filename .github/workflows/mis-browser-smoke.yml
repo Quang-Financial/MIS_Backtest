@@ -1,7 +1,7 @@
 name: MIS browser smoke
 on:
   push:
-    branches: ['develop/v1.6.7', 'develop/v1.7.0-workspace']
+    branches: ['develop/v1.8.1', 'develop/v1.6.7', 'develop/v1.7.0-workspace']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -26,7 +26,7 @@ jobs:
           MIS_V180_SCREENSHOTS=/tmp/mis-v180-screenshots/live node tests/v180-live-browser.cjs
           git fetch --depth=1 origin e049ee1efc068f1a56b3f916990ed27cf8218d64
           git worktree add --detach /tmp/mis-v170-browser-baseline FETCH_HEAD
-          MIS_PREVIOUS_CACHE=mis-shell-workspace-research-close-r2 MIS_UPGRADE_CACHE=mis-shell-workspace-v180-003 node tests/storage-upgrade-v17.cjs /tmp/mis-v170-browser-baseline .
+          MIS_PREVIOUS_CACHE=mis-shell-workspace-research-close-r2 MIS_UPGRADE_CACHE=mis-shell-workspace-v181-001 node tests/storage-upgrade-v17.cjs /tmp/mis-v170-browser-baseline .
           mis_fixture_dir=$(mktemp -d)
           for coin in SOL AVAX LINK BNB OKB; do
             gzip -dc "tests/fixtures/${coin,,}-okx-2026-11-24.json.gz" >"$mis_fixture_dir/$coin.json"

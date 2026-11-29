@@ -13,7 +13,9 @@ const MISOverview = (() => {
   const date = value => Number.isFinite(value) ? new Date(value).toISOString().slice(0, 10) : '—';
   const utc = value => Number.isFinite(value) ? new Date(value).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : '—';
   let asset;
-  let pendingAsset;
+  let request = 0;
+  let signalRequest = 0;
+  const selectionKey = coin => 'mis-v181-observation:' + coin;
   let dailyBars = [];
   let volumeByTime = new Map();
   let observations = new Map();
@@ -365,7 +367,7 @@ const MISOverview = (() => {
       : 'WAIT · Điều kiện CES chưa đạt.';
   }
 
-  async function loadPrice(coin) {
+  async function loadPrice(coin, ticket) {
     try {
       const query = new URLSearchParams({ instId: coin + '-USDT' });
       const response = await fetch('https://www.okx.com/api/v5/market/ticker?' + query,
@@ -376,7 +378,7 @@ const MISOverview = (() => {
       const row = payload.data?.[0];
       const price = Number(row?.last);
       const time = Number(row?.ts);
-      if (coin === asset && price > 0 && Number.isFinite(time) && time > 0 && time <= Date.now() &&
+      if (ticket === request && price > 0 && Number.isFinite(time) && time > 0 && time <= Date.now() &&
           Date.now() - time <= 15 * 60000) {
         at('price').textContent = format(price) + ' USDT';
         at('price-time').textContent = 'OKX · ' + utc(time);
@@ -385,25 +387,25 @@ const MISOverview = (() => {
   }
 
   async function refresh() {
-    if (pendingAsset) return;
+
     const coin = asset;
     if (!coin) return;
-    pendingAsset = coin;
+    const ticket = ++request;
     at('refresh').disabled = true;
     reset();
     status('Đang kiểm tra dữ liệu.');
-    await Promise.allSettled([loadPrice(coin), (async () => {
+    await Promise.allSettled([loadPrice(coin, ticket), (async () => {
       try {
         const volumes = new Map();
         const bars = await fullDaily(coin, volumes);
-        if (asset !== coin) return;
+        if (ticket !== request) return;
         dailyBars = bars;
         volumeByTime = volumes;
         updateChart();
         zoneFor(bars);
         const observedFear = new Map();
         const fearPromise = fearDaily(observedFear).catch(() => new Map()).then(values => {
-          if (asset === coin) {
+          if (ticket === request) {
             observations = observedFear;
             updateChart();
           }
@@ -412,35 +414,72 @@ const MISOverview = (() => {
         const [btc, fearObservations] = await Promise.all([
           coin === 'BTC' ? bars : fullDaily('BTC'), fearPromise
         ]);
-        if (asset !== coin) return;
+        if (ticket !== request) return;
         const snapshot = await researchSnapshot(coin, bars, btc, fearObservations);
+        if (ticket !== request) return;
+        currentSnapshot = snapshot;
+        await recalculate(snapshot);
+      } catch (error) {
+        if (ticket === request) {
+          status('Không thể xác nhận CES: ' + error.message);
+          at('decision').textContent = 'RISK ALERT · Chờ dữ liệu hoặc cấu hình hợp lệ.';
+        }
+      }
+    })()]);
+    if (ticket === request) at('refresh').disabled = false;
+  }
+
+  async function recalculate(snapshot) {
+    const ticket = ++signalRequest;
+    try {
         const { a, b, end, fear, snapshotId } = snapshot;
-        const saved = CESShared.load();
+        const entries = MISStrategy.candidates(asset);
+        const select = at('candidate');
+        select.replaceChildren(new Option('Cấu hình đang soạn', ''), ...entries.map(row =>
+          new Option('CES-' + row.mode + ' · #' + row.rank + ' · ' + row.runId.slice(0, 8), row.id)));
+        const id = localStorage.getItem(selectionKey(asset)) ?? entries[0]?.id;
+        const candidate = entries.find(row => row.id === id);
+        select.value = candidate?.id ?? '';
+        if (candidate && localStorage.getItem(selectionKey(asset)) === null) {
+          localStorage.setItem(selectionKey(asset), candidate.id);
+        }
+        const state = MISStrategy.model(asset, candidate);
+        const saved = state.flex;
         const flex = CESAuto.lock(saved);
         const adjusted = saved.btcDrawdown !== flex.btcDrawdown || saved.belowEMA200 !== flex.belowEMA200;
         const signals = CESDynamic.signals(a, b, fear, { flex, threshold: flex.threshold }).signals;
         const entry = [...signals].filter(([time]) => time <= end + dayMs && time <= Date.now()).at(-1);
         if (!entry) throw Error('Chưa có tuần xác nhận');
         const strategyId = await researchHash(flex);
-        if (asset !== coin) return;
+        if (ticket !== signalRequest || currentSnapshot !== snapshot) return;
         zoneFor(a);
         renderSignal(...entry, flex, end, adjusted);
         at('identity').textContent = 'Cấu hình ' + strategyId.slice(0, 12) + ' · Snapshot ' + snapshotId.slice(0, 12);
         at('identity').title = strategyId + ' / ' + snapshotId;
-        currentSnapshot = snapshot;
+        const weights = MISStrategy.normalizedWeights(saved.dynamic);
+        const indicators = saved.dynamic.flatMap((row, i) => row.enabled ? [CESDynamic.name(row) + ' ' + (row.type === 'legacy' ? '' : row.tf + ' ' + row.p + '/' + row.q + ' ') + weights[i] + '%'] : []);
+        const allocation = ['A', 'B'].map(mode => {
+          const { rules, trailingAllocation } = MISStrategy.rulesFor(mode, state.rules[mode]);
+          return 'CES-' + mode + ' · mua ' + rules.buy.map(leg => leg.pct + '% tại −' + leg.drop + '%').join(', ') +
+            ' · bán ' + rules.sell.map(leg => leg.pct + '% tại +' + leg.gain + '%').join(', ') +
+            ' · trailing ' + trailingAllocation + '% khi giảm ' + rules.trail + '%';
+        });
+        const metrics = candidate ? ['ROI', 'CAGR', 'MDD', 'MAE'].map(metric =>
+          metric + ' ' + format(candidate[metric.toLowerCase()]) + '%').join(' · ') +
+          ' · ' + candidate.from + '–' + candidate.to + ' · Run ' + candidate.runId.slice(0, 8)
+          : 'Chưa có kết quả kiểm thử cho bản đang soạn.';
+        at('config-summary').textContent = [...indicators, ...allocation, metrics].join(' | ');
         at('pin').disabled = false;
       } catch (error) {
-        if (asset !== coin) return;
+        if (ticket !== signalRequest || currentSnapshot !== snapshot) return;
         status('Không thể xác nhận CES: ' + error.message);
         at('decision').textContent = 'RISK ALERT · Chờ dữ liệu hoặc cấu hình hợp lệ.';
-      }
-    })()]);
-    pendingAsset = null;
-    at('refresh').disabled = false;
-    if (asset !== coin) refresh();
+    }
   }
 
   function reset() {
+    at('config-summary').textContent = '';
+    at('candidate').replaceChildren(new Option('Cấu hình đang soạn', ''));
     currentSnapshot = null;
     at('pin').disabled = true;
     at('pin-status').textContent = '';
@@ -475,6 +514,13 @@ const MISOverview = (() => {
     refresh();
   }
 
+  at('candidate').addEventListener('change', () => {
+    localStorage.setItem(selectionKey(asset), at('candidate').value);
+    if (currentSnapshot) recalculate(currentSnapshot);
+  });
+  window.addEventListener('mis-strategy-change', event => {
+    if (event.detail.asset === asset && currentSnapshot) recalculate(currentSnapshot);
+  });
   const chartInspector = MISOverviewInteraction.create({
     canvases: { price: at('chart'), mfi: at('mfi-chart'), rsi: at('rsi-chart') },
     output: at('chart-point'),

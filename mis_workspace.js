@@ -3,22 +3,51 @@
 const screens = {
   overview: { title: 'Tổng quan', description: 'Thị trường hiện tại, điều kiện vùng mua và tín hiệu theo nến đã đóng.',
     tools: {} },
-  indicators: { title: 'Bộ chỉ báo', description: 'Cấu hình đang dùng và các cấu hình đối chứng nghiên cứu.', tools: {} },
   research: { title: 'Research', description: 'Đối chiếu kết quả lịch sử và các giai đoạn thị trường.',
-    tools: { 'Historical Research': 'ces_history.html' } },
-  backtest: { title: 'Backtest', description: 'Tìm kiếm, so sánh và kiểm thử cấu hình CES.',
-    tools: { 'Optimizer': 'ces_optimizer.html', 'Auto Backtest': 'ces_auto.html' } },
+    tools: { 'Single Test': 'ces_optimizer.html', 'Auto Research': 'ces_auto.html' } },
   data: { title: 'Data Hub', description: 'Kiểm tra chất lượng, cập nhật và nhập xuất dữ liệu lịch sử.',
     tools: { 'Data Hub': 'mis_datahub.html' } },
 };
 const routes = Object.entries(screens).flatMap(([screen, config]) =>
   Object.entries(config.tools).map(([label, file]) => ({ screen, label, file })));
+const historical = { screen: 'research', label: 'Historical Research', file: 'ces_history.html' };
+const screenId = id => ['indicators', 'backtest'].includes(id) ? 'research' : id;
 const overview = document.querySelector('#workspace-overview');
 const nav = document.querySelector('#workspace-nav');
 const tools = document.querySelector('#workspace-tools');
 const frames = document.querySelector('#workspace-frames');
 const library = document.querySelector('#workspace-library');
 const research = document.querySelector('#workspace-research');
+document.getElementById('workspace-config-export').onclick = () => {
+  const value = MISStrategy.read(asset.value);
+  const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'MIS-' + asset.value + '-strategy.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+document.getElementById('workspace-config-import').onchange = async event => {
+  const file = event.target.files[0];
+  const coin = asset.value;
+  const status = document.getElementById('workspace-config-status');
+  if (!file) return;
+  try {
+    const value = JSON.parse(await file.text());
+    if (coin !== asset.value) throw Error('Tài sản đã đổi trong khi đọc tệp.');
+    if (value.mode === 'A' || value.mode === 'B') {
+      const { rules } = MISStrategy.read(coin);
+      MISStrategy.save(coin, { flex: value.flex, rules: { ...rules, [value.mode]: value.rules } });
+    } else {
+      MISStrategy.save(coin, value);
+    }
+    status.textContent = 'Đã nhập bản nghiên cứu ' + coin + '.';
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    event.target.value = '';
+  }
+};
 const historyPanel = document.querySelector('#workspace-history');
 const data = document.querySelector('#workspace-data');
 const asset = document.querySelector('#workspace-asset');
@@ -56,7 +85,7 @@ function renderLibrary() {
   identity.textContent = '';
   weight.textContent = '';
   try {
-    const saved = CESShared.load();
+    const saved = MISStrategy.read(asset.value).flex;
     const flex = CESAuto.lock(saved);
     config.textContent = 'Phiên bản ' + flex.version + ' · CES ≥ ' + flex.threshold +
       ' · Cấu hình nghiên cứu, chưa duyệt kích hoạt.';
@@ -74,10 +103,11 @@ function renderLibrary() {
       item.textContent = text;
       gates.append(item);
     }
-    const total = CESDynamic.validate(flex.dynamic);
+    const normalized = MISStrategy.normalizedWeights(flex.dynamic);
+    const total = 100;
     weight.textContent = 'Tổng trọng số đang bật: ' + total + ' · điểm chuẩn hóa trên 100.';
     const legacyFrame = {weekly:'1W',daily:'1D',ema:'1W',fear:'1D',base:'1W'};
-    for (const row of flex.dynamic) {
+    for (const [index, row] of flex.dynamic.entries()) {
       const name = CESDynamic.name(row);
       const frame = row.tf ?? legacyFrame[row.id] ?? '—';
       const operators = { le: '≤', ge: '≥', up: 'Cắt lên', down: 'Cắt xuống' };
@@ -102,7 +132,7 @@ function renderLibrary() {
       const summary = document.createElement('summary');
       summary.textContent = 'Cách tính và nguồn';
       const details = document.createElement('dl');
-      const share = row.enabled ? 100 * row.weight / total : 0;
+      const share = normalized[index];
       const fields = [
         ['Khung thời gian', frame], ['Thông số thực thi', parameters || 'Chưa có'],
         ['Trọng số gốc', String(row.weight)],
@@ -154,6 +184,7 @@ function renderLibrary() {
 }
 
 function openScreen(id, file) {
+  id = screenId(id);
   if (!Object.hasOwn(screens, id)) id = 'overview';
   if (file && id !== 'overview') chosenTool.set(id, file);
   if (activeScreen !== id || location.hash !== '#' + id) {
@@ -289,7 +320,8 @@ function frameFor(route, container = frames) {
       const url = new URL(link.href);
       if (url.origin !== location.origin) return;
       const file = url.pathname.split('/').at(-1);
-      const next = routes.find(item => item.file === file);
+      const next = [...routes, historical].find(item => item.file === file);
+      if (next === historical) { event.preventDefault(); historyPanel.open = true; openScreen('research'); return; }
       if (file === 'ces_monitor.html') { event.preventDefault(); openScreen('overview'); return; }
       if (next || file === 'index.html') {
         event.preventDefault();
@@ -310,6 +342,7 @@ function frameFor(route, container = frames) {
 }
 
 function render(requested) {
+  requested = screenId(requested);
   activeScreen = Object.hasOwn(screens, requested) ? requested : 'overview';
   const screen = screens[activeScreen];
   const available = routes.filter(route => route.screen === activeScreen);
@@ -323,12 +356,12 @@ function render(requested) {
   overview.hidden = activeScreen !== 'overview';
   if (!overview.hidden) MISOverview.select(asset.value);
   MISOverview.setActive(!overview.hidden);
-  library.hidden = activeScreen !== 'indicators';
+  library.hidden = activeScreen !== 'research';
   research.hidden = activeScreen !== 'research';
   data.hidden = activeScreen !== 'data';
   document.querySelector('#data-asset').textContent = asset.value;
   if (!library.hidden) renderLibrary();
-  tools.replaceChildren(...(activeScreen === 'backtest' ? available : []).map(route => {
+  tools.replaceChildren(...(activeScreen === 'research' ? available : []).map(route => {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = route.label;
@@ -336,9 +369,13 @@ function render(requested) {
     button.onclick = () => openScreen(activeScreen, route.file);
     return button;
   }));
-  const frame = selected && (activeScreen !== 'research' || historyPanel.open)
-    ? frameFor(selected, activeScreen === 'research' ? historyPanel : frames) : null;
-  for (const view of views.values()) view.hidden = view !== frame;
+  const frame = selected ? frameFor(selected) : null;
+  const historyFrame = activeScreen === 'research' && historyPanel.open ? frameFor(historical, historyPanel) : null;
+  for (const view of views.values()) view.hidden = view !== frame && view !== historyFrame;
+  if (historyFrame) {
+    syncAsset(historyFrame.contentDocument);
+    historyFrame.dispatchEvent(new Event('workspace-visible'));
+  }
   if (frame) {
     syncAsset(frame.contentDocument);
     frame.dispatchEvent(new Event('workspace-visible'));
@@ -348,6 +385,11 @@ function render(requested) {
 asset.addEventListener('change', () => {
   render(activeScreen);
   for (const frame of views.values()) if (!frame.hidden) syncAsset(frame.contentDocument);
+});
+window.addEventListener('mis-strategy-change', event => {
+  if (event.detail.asset !== asset.value) return;
+  if (!library.hidden) renderLibrary();
+  views.get('ces_optimizer.html')?.contentWindow.dispatchEvent(new Event('mis-strategy-change'));
 });
 historyPanel.addEventListener('toggle', () => { if (activeScreen === 'research') render('research'); });
 window.addEventListener('hashchange', () => render(location.hash.slice(1)));
