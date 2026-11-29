@@ -322,9 +322,10 @@ const MISOverview = (() => {
         volumeByTime = volumes;
         updateChart();
         zoneFor(bars);
-        const fearPromise = fearDaily().catch(() => new Map()).then(values => {
+        const observedFear = new Map();
+        const fearPromise = fearDaily(observedFear).catch(() => new Map()).then(values => {
           if (asset === coin) {
-            observations = values;
+            observations = observedFear;
             updateChart();
           }
           return values;

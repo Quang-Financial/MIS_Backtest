@@ -56,6 +56,20 @@ async function readCanvas(page, id = '#overview-chart') {
   return page.locator(id).evaluate(canvas => canvas.toDataURL());
 }
 
+async function fearColorsPresent(page) {
+  const palette = ['b22128', 'c05515', 'a37c00', '4c9a42', '17633a'].map(color => parseInt(color, 16));
+  return page.locator('#overview-chart').evaluate((canvas, colors) => {
+    const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    const missing = new Set(colors);
+    for (let index = 0; index < pixels.length && missing.size; index += 4) {
+      if (pixels[index + 3] === 255) {
+        missing.delete(pixels[index] * 65536 + pixels[index + 1] * 256 + pixels[index + 2]);
+      }
+    }
+    return colors.length - missing.size;
+  }, palette);
+}
+
 async function visible(page, id, expected) {
   await page.locator(id).waitFor({ state: expected ? 'visible' : 'hidden' });
 }
@@ -88,6 +102,10 @@ async function exercise(page, device, mobile) {
   const price = await page.locator('#overview-chart').boundingBox();
   assert.ok(mfi.y >= price.y + price.height && rsi.y >= mfi.y + mfi.height);
   assert.ok(Math.abs(mfi.width - rsi.width) < 1);
+  for (const indicator of ['#overview-mfi-chart', '#overview-rsi-chart']) {
+    const panel = await page.locator(indicator).boundingBox();
+    assert.ok(Math.abs(panel.x - price.x) < 1 && Math.abs(panel.width - price.width) < 1);
+  }
 
   const frame = page.locator('#overview-chart-frame');
   const chartByFrame = new Set();
@@ -130,6 +148,7 @@ async function exercise(page, device, mobile) {
   await submit.click();
   await visible(page, '#overview-fear-status', true);
   assert.notEqual(await readCanvas(page), priceBefore, 'Fear overlay should change the price canvas');
+  assert.equal(await fearColorsPresent(page), 5, 'Fixture spans all five Fear bands');
   assert.notEqual(await readCanvas(page, '#overview-mfi-chart'), mfiBefore);
   assert.notEqual(await readCanvas(page, '#overview-rsi-chart'), rsiBefore);
   assert.equal(await page.locator('#overview-fear-status').evaluate(node =>
@@ -150,6 +169,7 @@ async function exercise(page, device, mobile) {
   await field('ema').check();
   await submit.click();
   assert.equal(await readCanvas(page), priceBefore, 'Disabling Fear should remove its axis and every trace');
+  assert.equal(await fearColorsPresent(page), 0);
 
   await page.reload();
   await chartReady(page, 'BTC');

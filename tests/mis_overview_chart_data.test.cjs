@@ -117,3 +117,20 @@ test('volume-only backfill failure leaves price history and available volumes us
   assert.equal(partial.candles, legacy.candles);
   assert.equal(partial.prices, legacy.prices);
 });
+
+test('Fear overlay rejects missing or malformed scores while preserving CES input', async () => {
+  const scores = ['0', null, '', ' ', '101', '-1', '81', true, '40.5'];
+  const timestamp = day(2024, 2, 1) / 1000;
+  const rows = scores.map((value, index) => ({ timestamp: String(timestamp + index * 86400), value }));
+  const observed = new Map();
+  const context = vm.createContext({
+    AbortController, setTimeout, clearTimeout, status() {}, observed,
+    MISCES: { iso: time => new Date(time).toISOString().slice(0, 10) },
+    fetch: async () => ({ ok: true, json: async () => ({ data: rows }) }),
+  });
+  vm.runInContext(loaderSource, context);
+  const legacy = await vm.runInContext('fearDaily()', context);
+  const withOverlay = await vm.runInContext('fearDaily(observed)', context);
+  assert.deepEqual([...withOverlay], [...legacy]);
+  assert.deepEqual([...observed], [['2024-02-01', 0], ['2024-02-07', 81]]);
+});

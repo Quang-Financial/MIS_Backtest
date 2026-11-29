@@ -28,7 +28,7 @@ async function disclosure(page, control, screen, device) {
  for(const [name,engine,viewport] of [['desktop',chromium,{width:1440,height:900}],['mobile-webkit',webkit,{width:414,height:896}]]){
   const browser=await engine.launch(process.env.MIS_V180_SYSTEM_CHROME==='1' && engine===chromium?{channel:'chrome'}:{});
   try{
-   const context=await browser.newContext({viewport,hasTouch:name!=='desktop'});
+   const context=await browser.newContext({viewport,hasTouch:name!=='desktop',serviceWorkers:'block'});
    const page=await context.newPage();
    const errors=[];
    page.on('pageerror',e=>errors.push(e.message));
@@ -79,7 +79,12 @@ async function disclosure(page, control, screen, device) {
      await page.route(sentiment,route=>route.fulfill({json:{data:fixture.map(row=>({timestamp:String(Number(row[0])/1000),value:'20'}))}}));
      await page.route(ticker,route=>route.fulfill({json:{code:'0',data:[{last:'125.50',ts:String(Date.now()-1000)}]}}));
      await page.locator('#workspace-asset').selectOption('ETH');
-     await page.getByText('Đã cập nhật dữ liệu xác nhận.',{exact:true}).waitFor();
+     try {
+      await page.getByText('Đã cập nhật dữ liệu xác nhận.',{exact:true}).waitFor();
+     } catch(error) {
+      console.error(name,'Overview refresh:',await page.locator('#overview-status').textContent(),errors);
+      throw error;
+     }
      assert.equal(await page.locator('h1').textContent(),'Tổng quan ETH');
      assert.match(await page.locator('#overview-ema-label').textContent(),/ETH/);
      assert.match(await page.locator('#overview-price').textContent(),/USDT/);

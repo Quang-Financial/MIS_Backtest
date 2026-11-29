@@ -84,7 +84,37 @@ async function fullDaily(coin, volumeByTime = null) {
   const earliest = okx[0]?.t ?? Infinity;
   return [...legacy.filter(row => row.t < earliest), ...okx];
 }
-async function fearDaily(){status('Đang tải Fear & Greed lịch sử...');const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),20000);try{const r=await fetch('https://api.alternative.me/fng/?limit=0&format=json',{signal:ctrl.signal});if(!r.ok)throw Error('Fear Index HTTP '+r.status);const j=await r.json();if(!Array.isArray(j.data))throw Error('Fear Index: phản hồi không hợp lệ');return new Map(j.data.map(x=>[MISCES.iso(Number(x.timestamp)*1000),Number(x.value)]).filter(x=>Number.isFinite(x[1])))}catch(e){throw Error('Không tải được Fear & Greed: '+(e.name==='AbortError'?'quá 20 giây':e.message))}finally{clearTimeout(timer)}}
+async function fearDaily(observedByDate = null) {
+  status('Đang tải Fear & Greed lịch sử...');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const response = await fetch('https://api.alternative.me/fng/?limit=0&format=json', { signal: controller.signal });
+    if (!response.ok) throw Error('Fear Index HTTP ' + response.status);
+    const payload = await response.json();
+    if (!Array.isArray(payload.data)) throw Error('Fear Index: phản hồi không hợp lệ');
+    if (observedByDate) {
+      // Alternative.me provides strings. A blank or null score must never appear as an observed zero.
+      const integer = raw => typeof raw === 'number' || (typeof raw === 'string' && /^\d+$/.test(raw.trim()))
+        ? Number(raw) : NaN;
+      for (const row of payload.data) {
+        const timestamp = integer(row?.timestamp);
+        const value = integer(row?.value);
+        if (Number.isSafeInteger(timestamp) && timestamp > 0 && timestamp <= 8640000000000 &&
+            Number.isInteger(value) && value >= 0 && value <= 100) {
+          observedByDate.set(MISCES.iso(timestamp * 1000), value);
+        }
+      }
+    }
+    // Preserve the established CES input contract.
+    return new Map(payload.data.map(row => [MISCES.iso(Number(row.timestamp) * 1000), Number(row.value)])
+      .filter(row => Number.isFinite(row[1])));
+  } catch (error) {
+    throw Error('Không tải được Fear & Greed: ' + (error.name === 'AbortError' ? 'quá 20 giây' : error.message));
+  } finally {
+    clearTimeout(timer);
+  }
+}
 function validate(bars, name) {
   if (bars.length) MISCES.validateDailyDates(bars, name);
   const fullWeeks = MISCES.aggregate(bars, 'week').filter(bar => bar.n === 7).length;
