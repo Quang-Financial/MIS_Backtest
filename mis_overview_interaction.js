@@ -27,7 +27,7 @@
       const end = isoDate(bar.end - 1);
       const period = start === end ? start : start + ' đến ' + end;
       const parts = [
-        asset + ' · ' + period + ' UTC',
+        asset + ' · ' + period + ' UTC' + (bar.provisional ? ' (chưa đóng)' : ''),
         'Mở ' + number.format(bar.o),
         'Cao ' + number.format(bar.h),
         'Thấp ' + number.format(bar.l),
@@ -35,6 +35,7 @@
       ];
       const add = (label, value) => parts.push(label + ': ' +
         (Number.isFinite(value) ? indicator.format(value) : 'Chưa có dữ liệu'));
+      if (chart.settings.ema) add('EMA200W', chart.ema[index]);
       if (chart.settings.mfi) add('MFI', chart.mfi[index]);
       if (chart.settings.rsi) add('RSI', chart.rsi[index]);
       if (chart.settings.fear) add('Fear & Greed', chart.fear[index]);

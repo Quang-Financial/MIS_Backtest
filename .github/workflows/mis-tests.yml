@@ -21,6 +21,6 @@ jobs:
           node tests/datahub.test.cjs
           node tests/engine-parity.test.cjs
           node --test tests/integrated-ces.test.cjs
-          node --test tests/mis_indicators.test.cjs tests/mis_overview_chart_data.test.cjs
+          node --test tests/mis_indicators.test.cjs tests/mis_overview_chart_data.test.cjs tests/mis_overview_live_data.test.cjs tests/mis_overview_live.test.cjs
           git worktree add --detach /tmp/mis-v170-baseline e049ee1efc068f1a56b3f916990ed27cf8218d64
           node tests/v180-engine-regression.cjs /tmp/mis-v170-baseline

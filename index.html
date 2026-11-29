@@ -19,6 +19,8 @@
   <script defer src="./mis_indicators.js"></script>
   <script defer src="./mis_indicator_settings.js"></script>
   <script defer src="./mis_overview_chart_data.js"></script>
+  <script defer src="./mis_overview_live_data.js"></script>
+  <script defer src="./mis_overview_live.js"></script>
   <script defer src="./mis_overview_interaction.js"></script>
   <script defer src="./mis_overview.js"></script>
   <script defer src="./mis_workspace.js"></script>
@@ -109,6 +111,14 @@
                 <label>Khung <select id="overview-chart-frame"><option value="D">Ngày</option><option value="W">Tuần</option><option value="M">Tháng</option></select></label>
                 <button id="overview-indicator-settings" type="button" aria-expanded="false" aria-controls="overview-indicator-form">Cài đặt chỉ báo</button>
               </div>
+            </div>
+            <div class="overview-live" aria-label="Trạng thái nến đang hình thành">
+              <span id="overview-live-status" role="status" data-state="inactive">Live tạm dừng</span>
+              <span id="overview-live-updated"></span>
+              <details id="overview-live-note" class="overview-indicator-note">
+                <summary aria-label="Giải thích nến Live">*</summary>
+                <p>Nến Live của OKX đang hình thành theo UTC. MFI, RSI và EMA200W tính từ nến này là giá trị tạm thời. Fear &amp; Greed vẫn dùng quan sát được công bố. Các nến Live chỉ dùng trên biểu đồ.</p>
+              </details>
             </div>
             <form id="overview-indicator-form" class="overview-indicator-form" hidden>
               <fieldset>

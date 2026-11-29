@@ -21,6 +21,17 @@ const MISOverview = (() => {
   let zoneIndex = null;
   let zoneBand = null;
   let currentSnapshot = null;
+  let overviewActive = false;
+  let liveSample = null;
+  let fearTimer = null;
+  const liveLabels = {
+    connecting: 'Đang kết nối nến Live',
+    live: 'LIVE · WebSocket',
+    fallback: 'LIVE · REST dự phòng',
+    stale: 'Live gián đoạn · Dữ liệu có thể đã cũ',
+    closed: 'Đang chờ nến Live mới',
+    inactive: 'Live tạm dừng',
+  };
 
   const frameNames = { D: 'ngày', W: 'tuần', M: 'tháng' };
   const fearColors = [
@@ -51,30 +62,45 @@ const MISOverview = (() => {
   function updateChart() {
     const timeframe = at('chart-frame').value;
     const settings = MISIndicatorSettings.get();
-    const bars = MISOverviewChartData.aggregate(dailyBars, volumeByTime, timeframe);
+    const now = Date.now();
+    const confirmed = MISOverviewChartData.aggregate(dailyBars, volumeByTime, timeframe, now);
+    const provisional = liveSample && liveSample.asset === asset && liveSample.frame === timeframe ? liveSample.bar : null;
+    const bars = MISOverviewLiveData.merge(confirmed, provisional, timeframe, now);
     const size = 180;
     const visible = bars.slice(-size);
     const weeks = settings.ema ?
-      (timeframe === 'W' ? bars : MISOverviewChartData.aggregate(dailyBars, volumeByTime, 'W')) : [];
-    const ema = MISCES.ema(weeks.map(bar => bar.c), 200);
+      (timeframe === 'W' ? confirmed : MISOverviewChartData.aggregate(dailyBars, volumeByTime, 'W', now)) : [];
+    const weeklyCloses = weeks.map(bar => bar.c);
+    const ema = MISCES.ema(weeklyCloses, 200);
+    const displayEMA = MISOverviewChartData.alignWeeklyEMA(visible, weeks, ema);
+    const hasLive = Boolean(visible.at(-1)?.provisional);
+    if (settings.ema && hasLive) {
+      const weekStart = MISOverviewLiveData.periodAt(now, 'W').start;
+      displayEMA[displayEMA.length - 1] = weeks.at(-1)?.end === weekStart ?
+        MISCES.ema([...weeklyCloses, visible.at(-1).c], 200).at(-1) : null;
+    }
+    const displayFear = settings.fear ? MISOverviewChartData.alignFear(visible.filter(bar => !bar.provisional), observations) : [];
+    const lastFear = displayFear.at(-1);
+    if (settings.fear && hasLive) displayFear.push(null);
     chart = { bars: visible, settings, timeframe,
-      ema: MISOverviewChartData.alignWeeklyEMA(visible, weeks, ema),
-      fear: settings.fear ? MISOverviewChartData.alignFear(visible, observations) : [],
+      ema: displayEMA,
+      fear: displayFear,
       mfi: settings.mfi ? indicatorValues(bars, bar => ({
         high: bar.h, low: bar.l, close: bar.c, volume: bar.v
       }), MISIndicators.calculateMFI, settings.mfiPeriod).slice(-size) : [],
       rsi: settings.rsi ? indicatorValues(bars, bar => bar.c,
         MISIndicators.calculateRSI, settings.rsiPeriod).slice(-size) : [] };
-    at('chart-caption').textContent = 'Nến ' + frameNames[timeframe] + ' đã đóng · UTC';
+    at('chart-caption').textContent = 'Nến ' + frameNames[timeframe] +
+      (hasLive ? ' đã đóng + nến đang hình thành' : ' đã đóng') + ' · UTC';
     at('chart').setAttribute('aria-label', 'Biểu đồ nến ' + frameNames[timeframe] + ' ' + (asset || ''));
     at('chart-empty').hidden = visible.length > 0;
     at('chart-empty').textContent = 'Chưa có nến ' + frameNames[timeframe] + ' đầy đủ đã đóng.';
     at('chart-range').textContent = visible.length ? date(visible[0].t) + ' → ' +
-      date(visible.at(-1).end - dayMs) + ' · UTC · Giá đóng ' + priceLabel(visible.at(-1).c) : '—';
+      date(hasLive ? now : visible.at(-1).end - dayMs) + ' · UTC · ' +
+      (hasLive ? 'Giá nến đang hình thành ' : 'Giá đóng ') + priceLabel(visible.at(-1).c) : '-';
     at('fear-info').hidden = !settings.fear;
     at('fear-status').hidden = !settings.fear;
     if (!settings.fear) at('fear-note').open = false;
-    const lastFear = chart.fear.at(-1);
     at('fear-status').textContent = settings.fear ?
       'Fear & Greed: ' + (Number.isFinite(lastFear) ? format(lastFear) : '—') +
       ' · Khung ' + frameNames[timeframe] + (asset && asset !== 'BTC' ? ' · Tham chiếu BTC' : '') : '';
@@ -84,10 +110,55 @@ const MISOverview = (() => {
       const last = chart[name].at(-1);
       at(name + '-status').textContent = name.toUpperCase() + ' (' + settings[name + 'Period'] + ') (' +
         settings[name + 'Low'] + '/' + settings[name + 'High'] + '): gần nhất ' +
-        (Number.isFinite(last) ? format(last) : '—');
+        (Number.isFinite(last) ? format(last) : '—') + (hasLive ? ' (chưa đóng)' : '');
     }
     chartInspector.update(asset, chart);
     draw();
+  }
+
+  function onLive(sample) {
+    const redraw = !liveSample || liveSample.bar !== sample.bar;
+    liveSample = sample;
+    const state = at('live-status');
+    state.dataset.state = sample.state;
+    const label = liveLabels[sample.state];
+    if (state.textContent !== label) state.textContent = label;
+    at('live-updated').textContent = sample.updatedAt ?
+      'Cập nhật ' + new Date(sample.updatedAt).toISOString().slice(0, 19).replace('T', ' ') + ' UTC' : '';
+    if (redraw) updateChart();
+  }
+
+  function syncLive() {
+    const active = overviewActive && document.visibilityState === 'visible';
+    if (active && navigator.onLine && asset) live.start(asset, at('chart-frame').value);
+    else {
+      const last = liveSample;
+      live.stop();
+      if (active && !navigator.onLine) onLive({ ...last, bar: null, state: 'stale' });
+    }
+    if (active && fearTimer === null) {
+      fearTimer = setInterval(async () => {
+        if (!navigator.onLine) return;
+        const observed = new Map();
+        try {
+          await fearDaily(observed, false);
+          if (overviewActive && document.visibilityState === 'visible') {
+            observations = observed;
+            updateChart();
+          }
+        } catch {
+          // Preserve the last observations if Alternative.me is unavailable.
+        }
+      }, 15 * 60 * 1000);
+    } else if (!active && fearTimer !== null) {
+      clearInterval(fearTimer);
+      fearTimer = null;
+    }
+  }
+
+  function setActive(value) {
+    overviewActive = value;
+    syncLive();
   }
 
   function surface(canvas, bars) {
@@ -194,6 +265,14 @@ const MISOverview = (() => {
       ctx.fillStyle = color;
       ctx.fillRect(position - bodyWidth / 2, y(Math.max(bar.o, bar.c)),
         bodyWidth, Math.max(1, Math.abs(y(bar.o) - y(bar.c))));
+      if (bar.provisional) {
+        ctx.fillStyle = 'rgba(36,86,106,.09)';
+        ctx.fillRect(position - step / 2, top, step, bottom - top);
+        ctx.fillStyle = '#24566a';
+        ctx.textAlign = 'right';
+        ctx.fillText('LIVE', Math.min(right, position + 14), top + 12);
+        ctx.textAlign = 'left';
+      }
     });
     if (settings.ema && ema.some(Number.isFinite)) {
       ctx.setLineDash([5, 4]);
@@ -401,11 +480,23 @@ const MISOverview = (() => {
     output: at('chart-point'),
     redraw: draw,
   });
+  const live = MISOverviewLive.create(onLive);
   const resize = new ResizeObserver(draw);
   for (const id of ['chart', 'mfi-chart', 'rsi-chart']) resize.observe(at(id));
-  at('chart-frame').addEventListener('change', updateChart);
+  at('chart-frame').addEventListener('change', () => {
+    updateChart();
+    syncLive();
+  });
   window.addEventListener('mis-indicator-settings', updateChart);
-  at('refresh').addEventListener('click', refresh);
+  at('refresh').addEventListener('click', () => {
+    refresh();
+    live.refresh();
+  });
+  document.addEventListener('visibilitychange', syncLive);
+  window.addEventListener('online', syncLive);
+  window.addEventListener('offline', syncLive);
+  window.addEventListener('pagehide', () => { live.stop(); clearInterval(fearTimer); fearTimer = null; });
+  window.addEventListener('pageshow', syncLive);
   at('pin').addEventListener('click', async () => {
     const snapshot = currentSnapshot;
     if (!snapshot) return;
@@ -421,5 +512,5 @@ const MISOverview = (() => {
       if (snapshot === currentSnapshot) at('pin').disabled = false;
     }
   });
-  return { select };
+  return { select, setActive };
 })();

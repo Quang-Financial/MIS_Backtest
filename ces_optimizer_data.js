@@ -84,8 +84,8 @@ async function fullDaily(coin, volumeByTime = null) {
   const earliest = okx[0]?.t ?? Infinity;
   return [...legacy.filter(row => row.t < earliest), ...okx];
 }
-async function fearDaily(observedByDate = null) {
-  status('Đang tải Fear & Greed lịch sử...');
+async function fearDaily(observedByDate = null, announce = true) {
+  if (announce) status('Đang tải Fear & Greed lịch sử...');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
   try {

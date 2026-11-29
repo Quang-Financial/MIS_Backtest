@@ -27,8 +27,13 @@ const btcDays = legacyBTC.concat(market.BTC.map(bar => ({ ...bar, source: 'OKX B
 const btcVolumes = new Map(market.BTC.map(bar => [bar.t, fixtureVolume(bar.t)]));
 const fearObservations = new Map(fear.data.map(row => [date(Number(row.timestamp) * 1000), Number(row.value)]));
 
-async function setup(context) {
-  await context.addInitScript(fixed => { Date.now = () => fixed; }, clock);
+async function setup(context, { runningClock = false } = {}) {
+  await context.addInitScript(({ timestamp, running }) => {
+    window.misFixtureClock = timestamp;
+    const started = performance.now();
+    Date.now = () => window.misFixtureClock + (running ? Math.floor(performance.now() - started) : 0);
+  }, { timestamp: clock, running: runningClock });
+  if (!runningClock) await context.routeWebSocket(/wss:\/\/[^/]+\/ws\/v5\/business/, () => {});
   await context.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.origin === origin) return route.continue();
@@ -345,7 +350,9 @@ async function main() {
   }
 }
 
-main().catch(error => {
+if (require.main === module) main().catch(error => {
   console.error(error);
   process.exitCode = 1;
 });
+
+module.exports = { setup, chartReady, market, clock, dayMs, date, expectedChart };
