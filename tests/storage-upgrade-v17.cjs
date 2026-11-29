@@ -8,7 +8,7 @@ const [previousDirectory, nextDirectory] = process.argv.slice(2);
 assert.ok(previousDirectory && nextDirectory, 'Pass the V1.6.7 and V1.7 checkout directories');
 const previous = resolve(previousDirectory);
 const next = resolve(nextDirectory);
-const oldCache = 'mis-shell-ces13-optimizer-v1670';
+const oldCache = process.env.MIS_PREVIOUS_CACHE || 'mis-shell-ces13-optimizer-v1670';
 const newCache = process.env.MIS_UPGRADE_CACHE || 'mis-shell-workspace-ces-sprint-r5-dates';
 const contentTypes = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
   '.png': 'image/png', '.json': 'application/json', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
@@ -103,7 +103,7 @@ async function audit(browser, viewport) {
   const binary = process.env.MIS_PACKAGED_CHROMIUM ? require('@sparticuz/chromium') : null;
   const browser = await chromium.launch(binary ? {
     executablePath: await binary.executablePath(), args: binary.args.filter(arg => arg !== '--single-process'),
-  } : {});
+  } : { channel: process.env.MIS_CHROMIUM_CHANNEL });
   try {
     const results = [];
     for (const viewport of [{ width: 1440, height: 900 }, { width: 414, height: 896 }]) {
