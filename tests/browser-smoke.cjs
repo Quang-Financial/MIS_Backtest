@@ -149,6 +149,30 @@ async function disclosure(page, control, screen, device) {
       const provenance=await parityPage.evaluate(()=>report.provenance);
       assert.equal(provenance.effectiveStrategyId+' / '+provenance.snapshotId,liveIdentity);
       assert.equal(provenance.inputMode,'pinned');
+      await page.locator('#workspace-nav a[href="#research"]').click();
+      const single = page.frameLocator('iframe[title="Single Test"]');
+      await single.locator('#usePinned').check();
+      const windowConfig = await parityPage.evaluate(() => ({ from: report.from, to: report.to,
+        capital: report.capital, fee: report.fee, slippage: report.slippage }));
+      await single.locator('#from').fill(windowConfig.from);
+      await single.locator('#to').fill(windowConfig.to);
+      await single.locator('#run').click();
+      await single.getByText('Hoàn tất 1 lần test.', { exact: true }).waitFor();
+      const singleResult = await single.locator('body').evaluate(() => last);
+      assert.equal(singleResult.snapshotId, provenance.snapshotId);
+      assert.deepEqual(singleResult.flex, provenance.base);
+      const automatic = await parityPage.evaluate(async () => {
+        const { coin, mode, from, to, capital, fee, slippage, rules, provenance } = report;
+        const first = Date.parse(from);
+        const last = Date.parse(to);
+        const { a, b, fear } = await restorePinnedResearch(coin, last);
+        return CESAuto.evaluate(a, b, fear, a.filter(bar => bar.t >= first && bar.t <= last),
+          { flex: provenance.base, threshold: provenance.base.threshold, capital, fee, slippage, rules }, mode);
+      });
+      for (const metric of ['roi', 'cagr', 'mdd', 'mae', 'final', 'buyCount']) {
+        assert.equal(singleResult[metric], automatic[metric], metric);
+      }
+      await page.locator('#workspace-nav a[href="#overview"]').click();
       assert.equal(provenance.originalBase.btcDrawdown,0);
       assert.equal(provenance.base.btcDrawdown,40);
       const signal=await parityPage.evaluate(()=>globalThis.firstAutoSignal);
