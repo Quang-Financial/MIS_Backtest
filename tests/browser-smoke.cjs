@@ -91,7 +91,7 @@ async function disclosure(page, control, screen, device) {
      assert.ok(await page.locator('#overview-chart-empty').isHidden());
      assert.match(await page.locator('#overview-score').textContent(),/\d.*\/ 100/);
      assert.match(await page.locator('#overview-approval').textContent(),/Chưa có hồ sơ kích hoạt/);
-     assert.match(await page.locator('.overview-decision').textContent(),/Chưa kích hoạt/);
+     assert.match(await page.locator('#overview-approval').textContent(),/Chưa có hồ sơ kích hoạt được phê duyệt/);
      assert.doesNotMatch(await page.locator('#workspace-overview').textContent(),/BUY READY/);
      if(process.env.MIS_SCREENSHOTS)await page.screenshot({path:process.env.MIS_SCREENSHOTS+'-'+name+'.png'});
      await page.evaluate(()=>{
@@ -103,7 +103,7 @@ async function disclosure(page, control, screen, device) {
      });
      await page.locator('#overview-refresh').click();
      await page.waitForFunction(()=>document.querySelector('#overview-decision').textContent.startsWith('WATCH'));
-     assert.match(await page.locator('.overview-decision').textContent(),/Chưa kích hoạt/);
+     assert.match(await page.locator('#overview-approval').textContent(),/Chưa có hồ sơ kích hoạt được phê duyệt/);
      assert.doesNotMatch(await page.locator('#workspace-overview').textContent(),/BUY READY/);
      await page.evaluate(()=>{
       const now=Date.now();

@@ -197,14 +197,17 @@ async function exercise(page, device, mobile) {
 
   const action = await page.locator('.overview-action').boundingBox();
   const ces = await page.locator('.overview-signal').boundingBox();
+  const observation = await page.locator('.overview-observation').boundingBox();
   const refresh = await page.locator('#overview-refresh').boundingBox();
-  assert.ok(refresh.x >= action.x && refresh.x + refresh.width <= action.x + action.width);
+  assert.ok(refresh.x >= observation.x && refresh.x + refresh.width <= observation.x + observation.width);
   if (mobile) {
     assert.ok(ces.y >= action.y + action.height);
     assert.ok(Math.abs(ces.x - action.x) < 1);
+    assert.ok(observation.y >= ces.y + ces.height);
   } else {
     assert.ok(Math.abs(ces.y - action.y) < 1);
     assert.ok(ces.x >= action.x + action.width);
+    assert.ok(observation.x >= ces.x + ces.width);
   }
   const noHorizontalOverflow = () => page.evaluate(() =>
     document.documentElement.scrollWidth <= window.innerWidth);

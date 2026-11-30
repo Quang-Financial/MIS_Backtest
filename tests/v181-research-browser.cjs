@@ -27,7 +27,7 @@ async function run(browser, device, viewport) {
     }
 
     await setup(context);
-    await page.goto((process.env.MIS_TEST_ORIGIN || 'http://127.0.0.1:8765') + '/index.html#research');
+    await page.goto('http://127.0.0.1:8765/index.html#research');
     const nav = page.locator('#workspace-tools');
     const single = page.frameLocator('iframe[title="Single Test"]');
     const auto = page.frameLocator('iframe[title="Auto Research"]');
