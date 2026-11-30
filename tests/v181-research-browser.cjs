@@ -27,7 +27,7 @@ async function run(browser, device, viewport) {
     }
 
     await setup(context);
-    await page.goto('http://127.0.0.1:8765/index.html#research');
+    await page.goto((process.env.MIS_TEST_ORIGIN || 'http://127.0.0.1:8765') + '/index.html#research');
     const nav = page.locator('#workspace-tools');
     const single = page.frameLocator('iframe[title="Single Test"]');
     const auto = page.frameLocator('iframe[title="Auto Research"]');
@@ -84,10 +84,13 @@ async function run(browser, device, viewport) {
     assert.equal(metrics.roi.toFixed(2), '0.51');
     assert.equal(metrics.fullRoi.toFixed(2), '182.83');
     await page.locator('#workspace-nav a[href="#overview"]').click();
-    await page.getByText('Nhận diện cấu hình và snapshot').click();
-    const candidate = page.locator('#overview-candidate');
-    await candidate.locator('option').nth(1).waitFor({ state: 'attached' });
-    await candidate.selectOption({ index: 1 });
+    const candidate = page.locator('#overview-rows button').first();
+    await candidate.click();
+    assert.equal(await candidate.getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.locator('#overview-rules table').count(), 2);
+    assert.equal(await page.locator('#overview-weights li').count() > 0, true);
+    assert.equal(await page.locator('.overview-action #overview-refresh').count(), 0);
+    assert.equal(await page.locator('.overview-observation #overview-refresh').count(), 1);
     const summary = page.locator('#overview-config-summary');
     await page.waitForFunction(() => document.querySelector('#overview-config-summary').textContent.includes('Run'));
     const observed = await summary.textContent();
@@ -121,8 +124,10 @@ async function run(browser, device, viewport) {
     });
     await page.locator('#workspace-nav a[href="#overview"]').click();
     await page.reload();
-    await page.getByText('Nhận diện cấu hình và snapshot').click();
-    await candidate.selectOption(oldRunId);
+    await page.evaluate(id => localStorage.setItem('mis-v181-observation:BTC', id), oldRunId);
+    await page.locator('#overview-refresh').click();
+    await page.getByRole('button', { name: /đã lưu/ }).waitFor();
+    assert.equal(await page.getByRole('button', { name: /đã lưu/ }).getAttribute('aria-pressed'), 'true');
     await page.getByText(/Trong mẫu · ROI 0,51%.*Chưa lưu ngày trong mẫu/).waitFor();
     assert.doesNotMatch(await summary.textContent(), /2024-03-01/);
     assert.deepEqual(errors, []);

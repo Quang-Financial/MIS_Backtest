@@ -74,15 +74,23 @@
         <section class="overview-card overview-action" aria-labelledby="decision-title">
           <div class="overview-card-head">
             <h2 id="decision-title">Kết luận và hành động</h2>
-            <button id="overview-refresh" type="button">Cập nhật dữ liệu</button>
           </div>
           <p id="overview-decision" role="status">WAIT · Chờ dữ liệu đã xác nhận.</p>
           <p id="overview-status">Đang chờ dữ liệu</p>
+          <label for="overview-progress">Mức độ đáp ứng điều kiện <strong id="overview-count">—</strong></label>
+          <progress id="overview-progress" max="3"></progress>
+          <ul id="overview-condition-list" class="overview-condition-list"></ul>
+          <h3>Hành động tiếp theo</h3>
           <dl class="overview-decision">
             <dt>Điều kiện mua</dt><dd id="overview-eligibility">Chờ dữ liệu</dd>
-            <dt>Giải ngân</dt><dd>Chưa kích hoạt</dd>
-            <dt>Sẵn sàng mua</dt><dd>Chờ cấu hình được phê duyệt</dd>
+            <dt>Điểm CES cần đạt</dt><dd id="overview-required">—</dd>
+            <dt>Điểm còn thiếu</dt><dd id="overview-missing">—</dd>
+            <dt>Lệnh dự kiến tiếp theo</dt><dd id="overview-next">—</dd>
+            <dt>Giải ngân dự kiến</dt><dd id="overview-allocation">—</dd>
           </dl>
+          <h3>Trạng thái chiến lược</h3>
+          <p id="overview-observed">Cấu hình đang soạn</p>
+          <p id="overview-approval">Chiến lược: Chưa có hồ sơ kích hoạt được phê duyệt</p>
         </section>
         <section class="overview-card overview-signal" aria-labelledby="signal-title">
           <h2 id="signal-title">Điểm và điều kiện CES</h2>
@@ -92,18 +100,29 @@
             <li>Giá đóng tuần dưới EMA200W <strong id="overview-gate-ema">Chờ dữ liệu</strong></li>
             <li>Ngưỡng CES <strong id="overview-gate-score">Chờ dữ liệu</strong></li>
           </ol>
+          <div class="overview-selected">
+            <h3 id="overview-selected-title">Cấu hình đang soạn</h3>
+            <p id="overview-config-summary"></p>
+            <h4>Chỉ báo CES</h4>
+            <ul id="overview-weights" class="overview-weights"></ul>
+            <p id="overview-weight-total"></p>
+            <div id="overview-rules" class="overview-rules" hidden></div>
+          </div>
+        </section>
+        <section class="overview-card overview-observation" aria-labelledby="overview-observation-title">
+          <h2 id="overview-observation-title">Cấu hình quan sát</h2>
+          <table class="overview-ranked"><thead><tr><th scope="col">Top</th><th scope="col">ROI</th><th scope="col">MDD</th><th scope="col">MAE</th></tr></thead><tbody id="overview-rows"></tbody></table>
+          <p id="overview-candidate-note"></p>
+          <button id="overview-refresh" type="button">Cập nhật dữ liệu</button>
         </section>
       </div>
       <div class="overview-meta">
         <p id="overview-source">Nguồn: OKX · Bitstamp BTC/USD cho lịch sử bổ sung · Fear &amp; Greed BTC từ Alternative.me (tham chiếu chung cho Altcoin)</p>
         <p id="overview-asof">As-of: — · Nến xác nhận: —</p>
         <p><button id="overview-pin" type="button" disabled>Ghim snapshot cho Auto Backtest</button> <span id="overview-pin-status" role="status"></span></p>
-        <p id="overview-approval">Chiến lược: Chưa có hồ sơ kích hoạt được phê duyệt</p>
       </div>
       <details data-explanation>
         <summary>Nhận diện cấu hình và snapshot</summary>
-        <label> Cấu hình quan sát <select id="overview-candidate"><option value="">Cấu hình đang soạn</option></select></label>
-        <p id="overview-config-summary"></p>
         <p id="overview-identity">Cấu hình và snapshot: chờ dữ liệu</p>
       </details>
       <div class="overview-metrics" aria-label="Chỉ số thị trường">
