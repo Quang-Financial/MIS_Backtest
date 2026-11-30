@@ -204,8 +204,10 @@ async function btcSprint(browser, viewport) {
     await marketRoutes(context);
     const page = await context.newPage();
     await page.goto(origin + '/index.html');
-    await page.locator('#overview-identity[title]').waitFor();
     await seedPinnedResearch(page, 'BTC');
+    // Reopen the workspace with a snapshot already saved on this device.
+    await page.reload();
+    await page.locator('#overview-identity[title]').waitFor({ state: 'attached' });
     const live = await page.locator('#overview-identity').getAttribute('title');
     assert.match(await page.locator('#overview-approval').textContent(), /Chưa có hồ sơ/);
     assert.doesNotMatch(await page.locator('#overview-decision').textContent(), /BUY READY/);
