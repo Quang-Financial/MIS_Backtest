@@ -90,6 +90,19 @@ async function verify(browser, options, device) {
       assert.match(await single.locator('#status').textContent(), /Snapshot hiện tại không khớp/);
       assert.equal(await single.locator('#results').textContent(), '');
     });
+    await check('mobile strategy dialogs keep Save reachable', async () => {
+      await single.locator('#addIndicator').click();
+      await single.locator('#ind_type').selectOption('RSI');
+      await single.locator('#ind_note').fill('MIS editor regression');
+      await single.locator('#indSave').click({ timeout: 5000 });
+      assert.equal(await single.locator('#indDialog').evaluate(dialog => dialog.open), false);
+      await single.locator('#mode').selectOption('B');
+      await single.locator('#rulesOpen').click();
+      await single.locator('#buyRows [data-i="0"][data-f="pct"]').fill('25');
+      await single.locator('#rulesSave').click({ timeout: 5000 });
+      assert.equal(await single.locator('#rulesDialog').evaluate(dialog => dialog.open), false);
+      assert.equal(await page.evaluate(() => MISStrategy.read('BTC').rules.B.buy[0].pct), 25);
+    });
     assert.deepEqual(errors, []);
     assert.deepEqual(checks, []);
   } finally {

@@ -289,6 +289,31 @@ function frameFor(route, container = frames) {
       '.mis-disclosure>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;list-style:none}' +
       '.mis-disclosure>summary::-webkit-details-marker{display:none}.disclosure-mark{font-weight:750;font-size:1.2rem}' +
       '.mis-disclosure>summary:focus-visible{outline:3px solid #176450;outline-offset:2px}';
+    if (route.file === 'ces_optimizer.html') {
+      const editors = '#indDialog[open], #rulesDialog[open]';
+      embedStyle.textContent += '@media(max-width:600px){:is(' + editors + '){' +
+        'position:fixed;inset:var(--editor-center,50%) 0 auto;margin:0 auto;transform:translateY(-50%);' +
+        'max-height:var(--editor-height,85vh)!important;overflow-y:auto}}';
+      const fitEditors = () => {
+        if (frame.hidden || frame.clientWidth > 600 || !doc.querySelector(editors)) return;
+        const bounds = frame.getBoundingClientRect();
+        const viewport = window.visualViewport;
+        const viewportTop = viewport?.offsetTop ?? 0;
+        const top = Math.max(0, viewportTop - bounds.top);
+        const bottom = Math.min(frame.clientHeight, viewportTop + (viewport?.height ?? innerHeight) - bounds.top);
+        if (bottom <= top + 24) return;
+        doc.documentElement.style.setProperty('--editor-center', (top + bottom) / 2 + 'px');
+        doc.documentElement.style.setProperty('--editor-height', (bottom - top - 24) + 'px');
+      };
+      const listeners = new AbortController();
+      const options = { signal: listeners.signal, passive: true };
+      window.addEventListener('scroll', fitEditors, options);
+      window.addEventListener('resize', fitEditors, options);
+      window.visualViewport?.addEventListener('scroll', fitEditors, options);
+      window.visualViewport?.addEventListener('resize', fitEditors, options);
+      doc.addEventListener('click', fitEditors, options);
+      frame.addEventListener('load', () => listeners.abort(), { once: true });
+    }
     doc.head.append(embedStyle);
     const coinControl = doc.getElementById('coin');
     const coinLabel = coinControl?.closest('label') ?? coinControl?.closest('.coin-picker') ?? coinControl;
