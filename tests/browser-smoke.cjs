@@ -121,7 +121,7 @@ async function disclosure(page, control, screen, device) {
       localStorage.setItem('mis-ces-dynamic-v150',JSON.stringify(flex.dynamic.map(row=>({...row,limit:10}))));
      });
      await page.locator('#overview-refresh').click();
-     await page.getByText('WATCH · Vùng giả thuyết, điểm CES chưa đạt.',{exact:true}).waitFor();
+     await page.locator('#overview-decision[data-state="watch"] span').getByText('Vùng giả thuyết, điểm CES chưa đạt.',{exact:true}).waitFor();
      assert.match(await page.locator('#overview-gate-dd').textContent(),/40%/);
      assert.match(await page.locator('#overview-approval').textContent(),/khác khóa/);
      await page.locator('#overview-pin').click();
