@@ -97,8 +97,8 @@ async function run(browser, device, viewport) {
     await summary.scrollIntoViewIfNeeded();
     await capture(page, 'v181-overview-in-sample', device);
     console.log(device + ' Overview candidate metrics: ' + observed.split(' | ').at(-1));
-    assert.match(observed, /Trong mẫu · ROI 0,51%.*2022-06-01–2022-09-30/);
-    assert.doesNotMatch(observed, /2024-03-01/);
+    assert.match(observed, /Trong mẫu · 2022-06-01–2022-09-30 · Backtest 2022-06-01–2024-03-01/);
+    assert.match(await page.locator('#overview-kpis').textContent(), /ROI0,51%/);
     await page.locator('#workspace-nav a[href="#research"]').click();
 
     const prior = await page.evaluate(() => MISStrategy.read('BTC'));
@@ -126,10 +126,11 @@ async function run(browser, device, viewport) {
     await page.reload();
     await page.evaluate(id => localStorage.setItem('mis-v181-observation:BTC', id), oldRunId);
     await page.locator('#overview-refresh').click();
-    await page.getByRole('button', { name: /đã lưu/ }).waitFor();
+    await page.getByRole('button', { name: 'Cấu hình đã lưu' }).waitFor();
     assert.equal(await page.getByRole('button', { name: /đã lưu/ }).getAttribute('aria-pressed'), 'true');
-    await page.getByText(/Trong mẫu · ROI 0,51%.*Chưa lưu ngày trong mẫu/).waitFor();
-    assert.doesNotMatch(await summary.textContent(), /2024-03-01/);
+    await page.getByText(/Trong mẫu · Chưa lưu ngày trong mẫu · Backtest/).waitFor();
+    assert.equal(await page.locator('#overview-archived button').count(), 1);
+    assert.doesNotMatch(await page.locator('#overview-selected-title').textContent(), /Top/);
     assert.deepEqual(errors, []);
     console.log(device + ': Single Test, ' + output.done + ' Auto trials, ' +
       output.candidates.length + ' eligible candidates and exact handoff PASS');
