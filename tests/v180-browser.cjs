@@ -60,12 +60,60 @@ async function chartReady(page, asset) {
     !document.querySelector('#overview-refresh').disabled &&
     document.querySelector('#overview-chart-empty').hidden, asset);
   if (asset === 'SUI') {
-    assert.ok(await page.locator('#overview-pin').isDisabled(), 'SUI fixture has less than 200 closed weeks');
+    assert.equal(await page.locator('#overview-identity').getAttribute('title'), null, 'SUI fixture has less than 200 closed weeks');
     assert.match(await page.locator('#overview-decision').textContent(), /^RISK ALERT/);
   } else {
-    assert.ok(await page.locator('#overview-pin').isEnabled());
+    assert.match(await page.locator('#overview-identity').getAttribute('title'), /^[a-f0-9]{64} \/ [a-f0-9]{64}$/);
     assert.match(await page.locator('#overview-score').textContent(), /\d\s*\/\s*100/);
   }
+}
+
+async function seedPinnedResearch(page, coin) {
+  return page.evaluate(async asset => {
+    const assetBars = fullDaily(asset);
+    const [a, b, fear] = await Promise.all([
+      assetBars, asset === 'BTC' ? assetBars : fullDaily('BTC'), fearDaily(),
+    ]);
+    const snapshot = await researchSnapshot(asset, a, b, fear);
+    await pinnedResearchSnapshot(asset, snapshot);
+    return snapshot.snapshotId;
+  }, coin);
+}
+
+async function verifyRefreshFeedback(page) {
+  const note = page.locator('#overview-candidate-note');
+  const refresh = page.locator('#overview-refresh');
+  const feedback = page.locator('#overview-refresh-status');
+  assert.match(await note.textContent(), /^Không có ứng viên hợp lệ.*Chưa có lượt/);
+  assert.equal(await page.locator('#overview-research-link').getAttribute('href'), '#research');
+  assert.match(await feedback.textContent(), /Đã tải dữ liệu thị trường lúc .* UTC/);
+
+  await page.evaluate(() => localStorage.setItem('mis-strategy-v181:run:BTC:A:empty-fixture',
+    JSON.stringify({ recordedAt: Date.now(), rows: [] })));
+  const endpoint = 'https://www.okx.com/api/v5/market/history-candles?**';
+  let finish;
+  const reply = new Promise(resolve => { finish = resolve; });
+  const fail = async route => {
+    await reply;
+    await route.fulfill({ status: 503, body: 'fixture outage' });
+  };
+  await page.route(endpoint, fail);
+  try {
+    await refresh.click();
+    assert.equal(await feedback.getAttribute('data-state'), 'pending');
+    assert.equal(await refresh.isDisabled(), true);
+    await note.filter({ hasText: /^Không có ứng viên hợp lệ.*Có lượt đã lưu/ }).waitFor();
+    finish();
+    await page.locator('#overview-refresh-status[data-state="error"]').waitFor();
+    assert.match(await feedback.textContent(), /dữ liệu thị trường.*503/);
+    assert.match(await note.textContent(), /^Không có ứng viên hợp lệ/);
+  } finally {
+    finish();
+    await page.unroute(endpoint, fail);
+  }
+  await refresh.click();
+  await chartReady(page, 'BTC');
+  assert.equal(await feedback.getAttribute('data-state'), 'success');
 }
 
 async function readCanvas(page, id = '#overview-chart') {
@@ -194,17 +242,21 @@ async function exercise(page, device, mobile) {
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(origin + '/index.html');
   await chartReady(page, 'BTC');
+  await verifyRefreshFeedback(page);
 
   const action = await page.locator('.overview-action').boundingBox();
   const ces = await page.locator('.overview-signal').boundingBox();
+  const observation = await page.locator('.overview-observation').boundingBox();
   const refresh = await page.locator('#overview-refresh').boundingBox();
-  assert.ok(refresh.x >= action.x && refresh.x + refresh.width <= action.x + action.width);
+  assert.ok(refresh.x >= observation.x && refresh.x + refresh.width <= observation.x + observation.width);
   if (mobile) {
     assert.ok(ces.y >= action.y + action.height);
     assert.ok(Math.abs(ces.x - action.x) < 1);
+    assert.ok(observation.y >= ces.y + ces.height);
   } else {
     assert.ok(Math.abs(ces.y - action.y) < 1);
     assert.ok(ces.x >= action.x + action.width);
+    assert.ok(observation.x >= ces.x + ces.width);
   }
   const noHorizontalOverflow = () => page.evaluate(() =>
     document.documentElement.scrollWidth <= window.innerWidth);
@@ -355,4 +407,4 @@ if (require.main === module) main().catch(error => {
   process.exitCode = 1;
 });
 
-module.exports = { setup, chartReady, market, clock, dayMs, date, expectedChart };
+module.exports = { setup, chartReady, seedPinnedResearch, market, clock, dayMs, date, expectedChart };

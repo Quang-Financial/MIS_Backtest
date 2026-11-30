@@ -43,7 +43,7 @@ async function verify(browser, profile, device) {
       assert.deepEqual(result, { content: true, otherRepo: false });
     }
     await page.goto(origin + '/index.html');
-    await page.getByText('V1.8.1 · CES Spot', { exact: true }).waitFor();
+    await page.getByText('V1.8.2 · CES Spot', { exact: true }).waitFor();
     assert.equal(await page.evaluate(async url => {
       try { return (await (await fetch(url)).json()).fixture === true; } catch { return false; }
     }, reports), false);

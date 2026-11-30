@@ -69,37 +69,85 @@
 
   const runPrefix = asset => key + ':run:' + asset + ':';
 
+  function eligibleInSample(report) {
+    return report.partial ? [] : report.results.filter(row => row.status === 'pass');
+  }
+
   function ranked(report) {
-    if (report.partial) return [];
-    const { results } = report;
-    const signatures = new Set();
-    const eligible = results.filter(row => {
-      if (row.status !== 'pass' || row.oosStatus !== 'Đạt giới hạn') return false;
-      const signature = root.CESAuto.signature(row);
-      if (signatures.has(signature)) return false;
-      signatures.add(signature);
-      return true;
-    });
-    return eligible.slice(0, 20);
+    return eligibleInSample(report).slice(0, 20);
+  }
+
+  function observationRows(report) {
+    const { mode, provenance, from, to } = report;
+    const inSample = report.audit?.periods?.inSample;
+    return ranked(report).map(({ flex, rules, roi, cagr, mdd, mae }, index) => ({
+      flex, rules, roi, cagr, mdd, mae, mode, inSample, from, to,
+      capital: report.capital, fee: report.fee, slippage: report.slippage,
+      inputMode: provenance.inputMode, rank: index + 1,
+      id: provenance.runId + ':is:' + index, runId: provenance.runId, snapshotId: provenance.snapshotId,
+    }));
   }
 
   function record(report) {
     if (report.partial) return;
-    const { coin, mode, provenance, from, to } = report;
-    const inSample = report.audit?.periods?.inSample;
-    const rows = ranked(report).map(({ flex, rules, roi, cagr, mdd, mae }, index) => ({ flex, rules, roi, cagr, mdd, mae, mode,
-        capital: report.capital, fee: report.fee, slippage: report.slippage,
-        inputMode: provenance.inputMode, rank: index + 1, id: provenance.runId + ':' + index, runId: provenance.runId, snapshotId: provenance.snapshotId, from, to, inSample }));
+    const { coin, mode, provenance } = report;
     const id = runPrefix(coin) + mode + ':' + provenance.runId;
-    if (localStorage.getItem(id) === null) localStorage.setItem(id, JSON.stringify({ recordedAt: Date.now(), rows }));
+    if (localStorage.getItem(id) === null) {
+      localStorage.setItem(id, JSON.stringify({ recordedAt: Date.now(), rows: observationRows(report) }));
+    }
     window.dispatchEvent(new CustomEvent('mis-strategy-change', { detail: { asset: coin, source: 'ranking' } }));
   }
 
-  function candidates(asset) {
+  async function readResearchReports(coin, selectedRun = null) {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('mis-reports-local-v1');
+      let absent = false;
+      request.onupgradeneeded = () => {
+        absent = true;
+        request.transaction.abort();
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => absent ? resolve(null) : reject(request.error);
+    });
+    if (!db) return {};
+    try {
+      if (!db.objectStoreNames.contains('reports')) throw Error('Kho báo cáo không được nhận diện.');
+      const tx = db.transaction('reports', 'readonly');
+      const store = tx.objectStore('reports');
+      const read = key => new Promise((resolve, reject) => {
+        const request = store.get(key);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const latestPromise = read('auto-asset:' + coin).then(key => read(key ?? 'auto-latest'));
+      const [latest, selected] = await Promise.all([
+        latestPromise, selectedRun ? read('auto-run:' + selectedRun) : undefined,
+      ]);
+      const compatible = report => report?.coin === coin && !report.partial && typeof report.provenance?.runId === 'string' &&
+        Array.isArray(report.results) && ['A', 'B'].includes(report.mode);
+      return {
+        latest: compatible(latest) ? latest : undefined,
+        selected: compatible(selected) ? selected : undefined,
+        unrecognized: Boolean(latest && !compatible(latest)),
+      };
+    } finally {
+      db.close();
+    }
+  }
+
+  function candidateInventory(asset) {
     const prefix = runPrefix(asset);
-    return Object.keys(localStorage).filter(id => id.startsWith(prefix))
-      .map(id => JSON.parse(localStorage.getItem(id)))
-      .sort((a, b) => b.recordedAt - a.recordedAt).flatMap(run => run.rows);
+    const runs = Object.keys(localStorage).filter(id => id.startsWith(prefix)).map(id => {
+      const run = JSON.parse(localStorage.getItem(id));
+      if (!Array.isArray(run?.rows)) throw Error('Bản ghi xếp hạng chưa được nhận diện.');
+      return run;
+    });
+    runs.sort((a, b) => b.recordedAt - a.recordedAt);
+    return { runCount: runs.length, entries: runs.flatMap(run => run.rows) };
+  }
+
+  function candidates(asset) {
+    return candidateInventory(asset).entries;
   }
 
   function model(asset, candidate) {
@@ -108,5 +156,5 @@
     return { ...state, flex: candidate.flex, rules: { ...state.rules, [candidate.mode]: candidate.rules } };
   }
 
-  root.MISStrategy = { normalizedWeights, rulesFor, read, save, model, record, candidates, ranked };
+  root.MISStrategy = { normalizedWeights, rulesFor, read, save, model, record, candidates, candidateInventory, ranked, eligibleInSample, observationRows, readResearchReports };
 })(globalThis);

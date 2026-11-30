@@ -42,22 +42,25 @@ async function audit(browser, viewport) {
   };
   try {
     await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
-    let page = await context.newPage();
     async function withPage(path, action, input) {
       for (let attempt = 1; ; attempt++) {
+        const fixturePage = await context.newPage();
         try {
-          await page.goto(origin + path);
-          return await page.evaluate(action, input);
+          await fixturePage.goto(origin + path);
+          return await fixturePage.evaluate(action, input);
         } catch (error) {
-          // The app reloads on controllerchange. Repeat only if that navigation
-          // interrupted the idempotent fixture write or storage read.
-          if (attempt === 3 || !/net::ERR_ABORTED|Execution context was destroyed|Cannot find context/.test(error.message)) {
+          // A controllerchange reload can interrupt an idempotent storage operation.
+          // The next attempt uses a fresh tab so the previous document cannot reload it.
+          const interrupted = /net::ERR_ABORTED|is interrupted by another navigation|Execution context was destroyed|Cannot find context/;
+          if (attempt === 3 || !interrupted.test(error.message)) {
             throw error;
           }
-          await page.waitForLoadState('load');
+        } finally {
+          await fixturePage.close();
         }
       }
     }
+    let page = await context.newPage();
     await page.goto(origin + '/index.html');
     await page.waitForFunction(async cache => {
       const registration = await navigator.serviceWorker.getRegistration();
@@ -67,7 +70,6 @@ async function audit(browser, viewport) {
     // The registration page reloads when it first becomes controlled. Use a new
     // tab for storage checks after the controller has settled.
     await page.close();
-    page = await context.newPage();
 
     await withPage('/ces_auto.html', async ({ auto, config }) => {
       await autoStore(auto);
@@ -77,6 +79,7 @@ async function audit(browser, viewport) {
     await withPage('/mis_datahub.html', value => MISDataHub.store('imported', value), fixtures.source);
 
     root = next;
+    page = await context.newPage();
     await page.goto(origin + '/index.html#indicators');
     await page.evaluate(async () => {
       const registration = await navigator.serviceWorker.getRegistration();
@@ -96,7 +99,6 @@ async function audit(browser, viewport) {
         Boolean(registration?.active) && navigator.serviceWorker.controller === registration.active;
     }, { oldCache, newCache });
     await page.close();
-    page = await context.newPage();
 
     const [auto, config] = await withPage('/ces_auto.html', async () => [await autoStore(), CESShared.common()]);
     assert.deepEqual(auto, fixtures.auto);
@@ -105,6 +107,7 @@ async function audit(browser, viewport) {
     assert.deepEqual(await withPage('/mis_datahub.html', () => MISDataHub.store('imported')), fixtures.source);
 
     await context.setOffline(true);
+    page = await context.newPage();
     await page.goto(origin + '/ces_monitor.html?coin=OKB');
     await page.waitForURL(origin + '/index.html?asset=OKB#overview');
     assert.equal(await page.locator('#workspace-asset').inputValue(), 'OKB');

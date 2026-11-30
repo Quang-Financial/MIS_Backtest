@@ -50,7 +50,7 @@ const baseUrl = process.env.MIS_TEST_URL || 'http://127.0.0.1:18735/';
     await page.goto(baseUrl + '#overview', { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => /^(WAIT|RISK ALERT)/.test(
       document.querySelector('#overview-decision')?.textContent ?? ''));
-    assert.equal(await page.locator('#overview-pin').isDisabled(), true);
+    assert.equal(await page.locator('#overview-pin').count(), 0);
     assert.deepEqual(errors, []);
     console.log('PASS Chromium: glossary keyboard, accent-insensitive search, empty state, manifest, installability checks, SW and offline glossary');
   } finally {

@@ -149,3 +149,117 @@ iframe{min-height:0;vertical-align:top}
 
 #research-glossary dt { font-weight: 700; }
 #research-glossary dd { margin: 0 0 0.8rem; }
+.overview-action-grid{grid-template-columns:minmax(0,1fr) minmax(0,1.7fr) minmax(0,1fr)}
+.overview-action h3,.overview-selected h4{margin:12px 0 5px;font-size:.95rem}
+.overview-action progress{display:block;width:100%;margin:5px 0 8px;accent-color:#187154}
+.overview-condition-list,.overview-weights{list-style:none;padding:0;margin:0;display:grid;gap:5px}
+.overview-condition-list li{display:flex;gap:7px;align-items:center;padding:5px 7px;border:1px solid #c2d2d8;border-radius:4px}
+.overview-condition-list li[data-result="Đạt"]{color:#155b45;background:#edf8f1;border-color:#8bc3a4}
+.overview-condition-list li[data-result="Chưa đạt"]{color:#853d16;background:#fff2e8;border-color:#e8a97d}
+.overview-condition-list span{display:inline-grid;place-items:center;width:1.2rem;height:1.2rem;flex:none;border:1px solid currentColor;border-radius:2px;font-weight:750}
+.overview-selected{grid-column:1/-1;min-width:0;border-top:1px solid #c2d2d8;padding-top:8px}
+.overview-selected h3{color:#145995;margin:0 0 4px}
+.overview-selected p,.overview-observation p{margin:5px 0;font-size:.85rem}
+.overview-weights,.overview-rules{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.overview-weights li{border:1px solid #c2d2d8;border-radius:4px;padding:4px 6px}
+.overview-rules[hidden]{display:none}
+.overview-rules table,.overview-ranked{width:100%;border-collapse:collapse;font-size:.8rem}
+.overview-rules table{color:#155b45;background:#edf8f1}
+.overview-rules table+table{color:#853d16;background:#fff2e8}
+.overview-rules caption{text-align:left;font-weight:750;padding:4px;color:inherit}
+.overview-rules :is(th,td),.overview-ranked :is(th,td){text-align:left;border:1px solid #c2d2d8;padding:4px;overflow-wrap:anywhere}
+.overview-rules :is(th,td){border-color:currentColor}
+.overview-ranked tr:has(button[aria-pressed="true"]){background:#e5f2ff}
+.overview-ranked button{min-height:44px;padding:3px 5px;color:#145995;background:transparent;border:0;text-align:left}
+.overview-observation #overview-refresh{margin-top:8px;min-height:44px}
+@media(max-width:1050px){.overview-action-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:410px){.overview-rules{grid-template-columns:minmax(0,1fr)}}
+#workspace-overview .overview-rules table,#workspace-overview .overview-ranked{min-width:0;table-layout:fixed}
+.overview-rules th:first-child,.overview-rules th:nth-child(2){width:22%}
+.overview-ranked th:first-child{width:44%}
+.overview-ranked button{width:100%;overflow-wrap:anywhere}
+/* The approved Overview composition uses a compact, top-aligned three-card grid. */
+.overview-action-grid{grid-template-columns:minmax(0,437fr) minmax(0,481fr) minmax(0,407fr);gap:9px}
+.overview-action-grid>.overview-card{padding:14px}
+.overview-action-grid h2{font-size:1.16rem;margin:0 0 10px}
+.overview-action label{font-weight:750}
+.overview-action #overview-decision{border:1px solid #c4d7dd;border-radius:8px;background:#edf4f7;padding:10px 16px;margin:0 0 9px}
+.overview-action #overview-decision[data-state="wait"]{background:#fff3d2;border-color:#f9dc79;color:#873605}
+#overview-decision strong,#overview-decision span{display:block}
+#overview-decision strong{font-size:1.55rem;line-height:1.2}
+#overview-decision span{font-size:.94rem;font-weight:550}
+#overview-status{margin:0 0 7px;font-size:.76rem}
+.overview-progress{display:flex;align-items:center;gap:14px;margin:4px 0 10px;color:#076320}
+.overview-progress progress{height:17px;margin:0;flex:1;min-width:0;appearance:none;border:0;border-radius:20px;overflow:hidden;background:#d9e3e7}
+.overview-progress progress::-webkit-progress-bar{background:#d9e3e7}
+.overview-progress progress::-webkit-progress-value{background:#005263;border-radius:20px}
+.overview-progress progress::-moz-progress-bar{background:#005263;border-radius:20px}
+.overview-condition-list{gap:0;border-radius:7px;overflow:hidden}
+.overview-condition-list li{padding:6px 12px;border-radius:0;min-height:33px}
+.overview-condition-list li+li{border-top:0}
+.overview-condition-list li[data-result="Đạt"] span{background:#086526;color:white;border-color:#086526}
+.overview-condition-list li[data-result="Chưa đạt"] span{color:#bc290d;background:white}
+.overview-action h3{padding-top:7px;border-top:1px solid #c5d7e0;margin-top:11px}
+.overview-decision{grid-template-columns:minmax(0,1fr) minmax(0,auto);gap:0;margin-top:0}
+.overview-decision :is(dt,dd){padding:3px 5px;border-bottom:1px solid #edf2f4}
+.overview-decision dd{text-align:right}
+#overview-required,#overview-allocation{color:#086526}
+#overview-missing,#overview-activation{color:#8d3b0d}
+.overview-signal{grid-template-columns:minmax(0,1fr) minmax(0,2fr);align-content:start;gap:8px 14px}
+.overview-signal h2{margin-bottom:0}
+.overview-signal .overview-score{background:#e8f5ed}
+.overview-score strong{color:#086526;font-size:1.58rem}
+.overview-gates li{padding:5px 0;font-size:.86rem}
+.overview-gates strong{display:inline;font-size:inherit}
+.overview-hard-gates{grid-column:1/-1;font-size:.82rem;padding:7px 9px;background:#f0f5f7;border-radius:5px}
+.overview-selected{border-top:0;padding-top:5px}
+.overview-selected h3{background:#bce5fb;border-radius:5px;padding:5px 9px;color:#142d3b;font-size:1.15rem}
+.overview-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:5px 0 10px;text-align:center}
+.overview-kpis>div,.overview-weights li{min-width:0;background:#e6f1f6;border:1px solid #d5e7ee;border-radius:5px;padding:5px 4px}
+.overview-kpis dt{font-size:.72rem;font-weight:750}
+.overview-kpis dd{margin:3px 0 0;color:#096521;font-weight:800;overflow-wrap:anywhere}
+.overview-kpis>div:nth-child(n+3) dd{color:#96390c}
+.overview-selected h4{margin:7px 0 5px}
+#overview-weight-total{font-weight:500}
+.overview-weights li{padding:5px 9px;font-size:.85rem}
+.overview-rules{gap:12px;margin-top:12px;align-items:start}
+.overview-rules caption{padding:6px 9px;background:#e2f6e6;border:1px solid #94c69b;border-bottom:0;border-radius:6px 6px 0 0;font-size:.92rem}
+.overview-rules table+table caption{background:#fff1cd;border-color:#e5b37d}
+.overview-rules :is(th,td){border-color:#caddcf;padding:5px 8px}
+.overview-rules table+table :is(th,td){border-color:#efdbbe}
+.overview-rules th:first-child{width:67%;font-weight:550}
+.overview-rules td{text-align:right;font-weight:750}
+#overview-config-summary{margin-top:8px;font-size:.78rem}
+.overview-observation-head{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:0 0 7px}
+.overview-ranked thead{background:#e3f2f6}
+.overview-ranked tbody tr:nth-child(even){background:#f0f5f7}
+.overview-ranked tr:has(button[aria-pressed="true"]){background:#cceedd}
+.overview-ranked :is(th,td){border-width:0 0 1px;text-align:right;padding:4px 5px;font-variant-numeric:tabular-nums}
+.overview-ranked :is(th,td):first-child{text-align:left}
+.overview-ranked th:first-child{width:31%}
+.overview-ranked button{display:flex;align-items:center;gap:5px;min-height:24px;padding:2px;color:#142d3b;font-size:inherit;font-weight:550}
+.overview-ranked button span{display:grid;place-items:center;width:15px;height:15px;flex:none;border:1px solid #8da9b8;border-radius:4px;background:white}
+.overview-ranked button[aria-pressed="true"] span{color:white;background:#086526;border-color:#086526}
+.overview-observation #overview-refresh{margin-top:12px;background:#005467;color:white;border-color:#005467;font-weight:750}
+#overview-refresh span{margin-right:6px;font-size:1.2em}
+#overview-candidate-note:empty{display:none}
+@media(max-width:1050px){.overview-action-grid{grid-template-columns:minmax(0,1fr)}.overview-ranked button{min-height:36px}}
+@media(max-width:410px){.overview-signal{grid-template-columns:minmax(0,1fr)}.overview-rules{grid-template-columns:minmax(0,1fr)}}
+#workspace-overview .overview-ranked :is(th,td){padding:4px 6px}
+#workspace-overview .overview-rules :is(th,td){padding:5px 8px}
+.overview-action-grid>.overview-card{padding-top:12px}
+.overview-ranked #overview-archived tr{border-top:2px solid #8bc3a4}
+@media(min-width:1320px){
+  .overview-action-grid{margin-inline:max(-31px,calc((1320px - 100vw) / 2));margin-top:-10px}
+}
+
+#overview-status.overview-status-confirmed{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.overview-observation #overview-refresh{min-width:min(230px,100%)}
+
+#overview-candidate-note + p:has(> [hidden]){display:none}
+#overview-research-link{color:#005467;font-weight:700}
+#overview-refresh-status[data-state="error"]{color:#873605}
+@media(min-width:1051px){
+  .overview-signal{grid-template-columns:minmax(8.7rem,1fr) minmax(0,2fr)}
+  #overview-score{font-size:clamp(.95rem,1.65vw,1.58rem);white-space:nowrap}
+}

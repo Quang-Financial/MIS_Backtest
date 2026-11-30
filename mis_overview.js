@@ -2,7 +2,9 @@
 
 // Existing OHLC and Fear loaders report progress through this callback.
 function status(message) {
-  document.getElementById('overview-status').textContent = message;
+  const output = document.getElementById('overview-status');
+  output.textContent = message;
+  output.classList.toggle('overview-status-confirmed', message === 'Đã cập nhật dữ liệu xác nhận.');
 }
 
 const MISOverview = (() => {
@@ -337,6 +339,188 @@ const MISOverview = (() => {
       ' · Giá đóng ngày ' + date(bars.at(-1).t) + ' so với đỉnh giá cao trong chuỗi tài sản; khác BTC gate theo tuần.';
   }
 
+  function element(tag, label) {
+    const node = document.createElement(tag);
+    if (label !== undefined) node.textContent = label;
+    return node;
+  }
+
+  function candidateTitle(candidate) {
+    return candidate ? 'Top ' + candidate.rank + ' – CES-' + candidate.mode : 'Cấu hình đang soạn';
+  }
+
+  function metric(value) {
+    return Number.isFinite(value) ? format(value) + '%' : '—';
+  }
+
+  let observationMode;
+  let observationReports = {};
+  let reportReadFailed = false;
+  let reportRequest = 0;
+
+  async function readObservationReports(coin, ticket) {
+    const sequence = ++reportRequest;
+    const selected = localStorage.getItem(selectionKey(coin));
+    const runId = selected?.match(/^(.+):is:[0-9]+$/)?.[1];
+    try {
+      const reports = await MISStrategy.readResearchReports(coin, runId);
+      if (ticket !== request || sequence !== reportRequest) return;
+      observationReports = reports;
+      reportReadFailed = reports.unrecognized === true;
+    } catch {
+      if (ticket !== request || sequence !== reportRequest) return;
+      observationReports = {};
+      reportReadFailed = true;
+    }
+  }
+
+  function renderCandidates() {
+    const coin = asset;
+    let inventory;
+    try {
+      inventory = MISStrategy.candidateInventory(coin);
+    } catch {
+      at('rows').replaceChildren();
+      at('archived').replaceChildren();
+      at('archived').hidden = true;
+      at('mode-control').hidden = true;
+      at('observation-config').textContent = 'Bản soạn';
+      at('candidate-note').textContent = 'Chưa xác định được số ứng viên. Không đọc được bảng xếp hạng đã lưu.';
+      at('research-link').hidden = false;
+      return undefined;
+    }
+    const { entries, runCount } = inventory;
+    const { latest, selected } = observationReports;
+    const latestRows = latest ? MISStrategy.observationRows(latest) : [];
+    const selectedRows = selected && selected.provenance.runId !== latest?.provenance.runId
+      ? MISStrategy.observationRows(selected) : [];
+    const savedId = localStorage.getItem(selectionKey(coin));
+    const saved = [...latestRows, ...selectedRows, ...entries].find(row => row.id === savedId);
+    const modes = [...new Set([...(latest ? [latest.mode] : []), ...entries.map(row => row.mode),
+      ...(saved ? [saved.mode] : [])])];
+    const mode = observationMode ?? saved?.mode ?? modes[0];
+    const first = entries.find(row => row.mode === mode);
+    const modeRows = latest && latest.mode === mode ? latestRows : first
+      ? entries.filter(row => row.mode === mode && row.runId === first.runId) : [];
+    const visible = modeRows.slice(0, 15);
+    const candidate = saved?.mode === mode && saved ? saved : savedId === null ? visible[0] : undefined;
+    const archived = candidate && !visible.some(row => row.id === candidate.id);
+    const modeSelect = at('mode');
+    modeSelect.replaceChildren(...modes.map(value => new Option('CES-' + value, value)));
+    modeSelect.value = mode ?? '';
+    at('mode-control').hidden = modes.length < 2;
+    at('observation-config').textContent = candidate ? candidateTitle(candidate) : mode ? 'CES-' + mode : 'Bản soạn';
+    function candidateRow(row, historical = false) {
+      const tr = element('tr');
+      const cell = element('th');
+      cell.scope = 'row';
+      const button = element('button');
+      const selected = row.id === candidate?.id;
+      const marker = element('span', selected ? '✓' : '');
+      marker.setAttribute('aria-hidden', 'true');
+      const label = historical ? 'Cấu hình đã lưu' : 'Top ' + row.rank;
+      button.append(marker, label);
+      button.type = 'button';
+      button.setAttribute('aria-pressed', String(selected));
+      button.title = candidateTitle(row) + ' · Run ' + row.runId;
+      button.addEventListener('click', () => {
+        if (asset !== coin) return;
+        localStorage.setItem(selectionKey(coin), row.id);
+        if (currentSnapshot) recalculate(currentSnapshot);
+        else renderConfiguration(renderCandidates());
+        document.querySelector('.overview-ranked [aria-pressed="true"]')?.focus();
+      });
+      cell.append(button);
+      tr.append(cell, ...['roi', 'mdd', 'mae'].map(key => element('td', metric(row[key]))));
+      return tr;
+    }
+    at('rows').replaceChildren(...visible.map(row => candidateRow(row)));
+    at('archived').replaceChildren(...(archived ? [candidateRow(candidate, true)] : []));
+    at('archived').hidden = !archived;
+    const missingSelection = savedId && !saved ? ' Cấu hình đã chọn không còn khả dụng.' : '';
+    at('research-link').hidden = visible.length > 0;
+    const count = latest && latest.mode === mode ? visible.length + '/' + MISStrategy.eligibleInSample(latest).length
+      : String(visible.length);
+    at('candidate-note').textContent = visible.length
+      ? count + ' ứng viên hợp lệ đang hiển thị.' + missingSelection +
+        (archived ? ' Giữ cấu hình đã chọn từ lượt trước.' :
+          !candidate ? ' Chọn một hàng để xem cấu hình.' : '')
+      : reportReadFailed ? 'Chưa xác định được số ứng viên. Không đọc được báo cáo đã lưu.'
+      : 'Không có ứng viên hợp lệ.' + missingSelection + (runCount || latest
+        ? ' Có lượt đã lưu, nhưng không có ứng viên đủ điều kiện để hiển thị.'
+        : ' Chưa có lượt trong bảng xếp hạng đã lưu của trình duyệt này.');
+    if (candidate && savedId === null) localStorage.setItem(selectionKey(coin), candidate.id);
+    return candidate;
+  }
+
+  function ruleTable(title, rows) {
+    const table = element('table');
+    table.append(element('caption', title));
+    const body = table.createTBody();
+    for (const [label, value, detail] of rows) {
+      const row = body.insertRow();
+      const name = element('th', label);
+      name.scope = 'row';
+      name.title = detail;
+      name.setAttribute('aria-label', label + '. ' + detail);
+      row.append(name, element('td', value));
+    }
+    return table;
+  }
+
+  function renderConfiguration(candidate) {
+    const state = MISStrategy.model(asset, candidate);
+    const title = candidate && !at('archived').hidden
+      ? 'Cấu hình đã lưu – CES-' + candidate.mode : candidateTitle(candidate);
+    at('selected-title').textContent = title;
+    at('observed').textContent = title;
+    if (candidate) at('observation-config').textContent = title;
+    at('kpis').replaceChildren();
+    at('kpis').hidden = !candidate;
+    const weights = MISStrategy.normalizedWeights(state.flex.dynamic);
+    const legacyFrames = { weekly: '1W', daily: '1D', fear: '1D', ema: '1W', base: '1W' };
+    at('weights').replaceChildren(...state.flex.dynamic.flatMap((row, i) => row.enabled
+      ? [element('li', CESDynamic.name(row) + ' · ' + (row.type === 'legacy' ? legacyFrames[row.id] + ' · ' : '') + metric(weights[i]))] : []));
+    at('weight-total').textContent = '(Tổng trọng số: ' + metric(weights.reduce((sum, weight) => sum + weight, 0)) + ')';
+    at('rules').replaceChildren();
+    at('rules').hidden = !candidate;
+    at('next').textContent = '—';
+    at('allocation').textContent = '—';
+    if (!candidate) {
+      at('config-summary').textContent = 'Chưa có kết quả kiểm thử cho bản đang soạn.';
+      return state;
+    }
+    const keys = ['ROI', 'CAGR', 'MDD', 'MAE'];
+    at('kpis').replaceChildren(...keys.map(key => {
+      const box = element('div');
+      box.append(element('dt', key), element('dd', metric(candidate[key.toLowerCase()])));
+      return box;
+    }));
+    const period = candidate.inSample?.length === 2 ? candidate.inSample.join('–') : 'Chưa lưu ngày trong mẫu';
+    const full = candidate.from && candidate.to ? candidate.from + '–' + candidate.to : null;
+    at('config-summary').textContent = 'Trong mẫu · ' + period + (full && full !== period ? ' · Backtest ' + full : '') + ' · Run ' + candidate.runId.slice(0, 8);
+    const { rules, trailingAllocation } = MISStrategy.rulesFor(candidate.mode, state.rules[candidate.mode]);
+    const buy = rules.buy.map((leg, i) => [
+      'Buy ' + (i + 1) + (i === 0 ? ' (Đủ điều kiện)' : ' (−' + metric(leg.drop) + ')'), metric(leg.pct),
+      i === 0 ? 'Đủ điều kiện CES · mở cửa thứ Hai'
+        : 'Đủ CES; đóng tuần giảm ≥ ' + metric(leg.drop) + ' so với giá khớp Buy1 · mở cửa thứ Hai',
+    ]);
+    for (let i = buy.length; i < 3; i++) buy.push(['Buy ' + (i + 1), '—', 'Không áp dụng cho cấu hình này']);
+    const sell = rules.sell.map((leg, i) => ['TP' + (i + 1) + ' (+' + metric(leg.gain) + ')', metric(leg.pct), 'Đỉnh ngày ≥ giá vốn bình quân + ' + metric(leg.gain)]);
+    sell.push(['Trailing (−' + metric(rules.trail) + ')', metric(trailingAllocation), 'Từ nến sau TP cuối; giá giảm ' + metric(rules.trail) + ' từ đỉnh theo dõi']);
+    at('rules').append(ruleTable('MUA · 100%', buy), ruleTable('BÁN · 100%', sell));
+    at('next').textContent = 'Buy 1';
+    at('allocation').textContent = metric(rules.buy[0].pct);
+    return state;
+  }
+
+  function showDecision(message) {
+    const [state, detail] = message.split(' · ');
+    const label = state === 'WAIT' ? 'WAIT – CHỜ MUA' : state;
+    at('decision').dataset.state = state.toLowerCase();
+    at('decision').replaceChildren(element('strong', label), element('span', detail));
+  }
+
   function renderSignal(time, signal, flex, end, adjusted) {
     const dd = Number.isFinite(signal.btcDD);
     const ema = Number.isFinite(signal.ema200) && signal.ema200 > 0 && Number.isFinite(signal.close);
@@ -355,16 +539,41 @@ const MISOverview = (() => {
     at('gate-dd').textContent = gate(dd, signal.btcDD <= -flex.btcDrawdown) + ' · ≥ ' + flex.btcDrawdown + '%';
     at('gate-ema').textContent = flex.belowEMA200 ? gate(ema, signal.close < signal.ema200) : 'Bộ lọc tắt';
     at('gate-score').textContent = gate(score, signal.score >= flex.threshold) + ' · ≥ ' + flex.threshold;
+    const additional = signal.details.filter(item => item.enabled && item.hard);
+    at('hard-gates').hidden = !additional.length;
+    at('hard-gates').replaceChildren(element('strong', 'Bộ lọc bắt buộc'), ...additional.map(item => element('div', item.name + ' · ' + gate(typeof item.pass === 'boolean', item.pass))));
+    const conditions = [
+      ['Drawdown BTC', dd, signal.btcDD <= -flex.btcDrawdown],
+      ...(flex.belowEMA200 ? [['Giá dưới EMA200W', ema, signal.close < signal.ema200]] : []),
+      ['Ngưỡng CES', score, signal.score >= flex.threshold],
+      ...additional.map(item => [item.name, typeof item.pass === 'boolean', item.pass]),
+    ];
+    const passed = conditions.filter(([, known, passes]) => known && passes && !stale).length;
+    at('count').textContent = stale ? '—' : passed + '/' + conditions.length;
+    at('progress').max = conditions.length;
+    if (stale) at('progress').removeAttribute('value');
+    else at('progress').value = passed;
+    at('condition-list').replaceChildren(...conditions.map(([label, known, passes]) => {
+      const result = stale || !known ? 'Chờ dữ liệu' : passes ? 'Đạt' : 'Chưa đạt';
+      const row = element('li');
+      row.dataset.result = result;
+      const icon = element('span', stale || !known ? '–' : passes ? '✓' : '×');
+      icon.setAttribute('aria-hidden', 'true');
+      row.append(icon, (label || 'Điều kiện bắt buộc') + ' · ' + result);
+      return row;
+    }));
+    at('required').textContent = format(flex.threshold) + ' / 100';
+    at('missing').textContent = !stale && score ? format(Math.max(0, flex.threshold - signal.score)) : '—';
     status(stale ? 'Dữ liệu nến đã cũ.' : score ? 'Đã cập nhật dữ liệu xác nhận.' : 'Thiếu dữ liệu chỉ báo.');
     const hardPass = signal.btcDD <= -flex.btcDrawdown && signal.close < signal.ema200 &&
       signal.details.every(item => !item.enabled || !item.hard || item.pass);
     at('eligibility').textContent = stale || !score || !dd || !ema ? 'Chưa đủ dữ liệu mới'
       : signal.valid ? 'Điều kiện nghiên cứu đạt' : 'Điều kiện nghiên cứu chưa đạt';
-    at('decision').textContent = stale ? 'RISK ALERT · Dữ liệu nến đã cũ.'
+    showDecision(stale ? 'RISK ALERT · Dữ liệu nến đã cũ.'
       : !score || !dd || !ema ? 'RISK ALERT · Thiếu dữ liệu xác nhận.'
       : signal.valid ? 'WATCH · Điều kiện nghiên cứu đạt, chờ cấu hình được phê duyệt.'
       : hardPass && zoneIndex >= 1 ? 'WATCH · Vùng giả thuyết, điểm CES chưa đạt.'
-      : 'WAIT · Điều kiện CES chưa đạt.';
+      : 'WAIT · Chưa đạt điều kiện giải ngân.');
   }
 
   async function loadPrice(coin, ticket) {
@@ -387,14 +596,22 @@ const MISOverview = (() => {
   }
 
   async function refresh() {
-
     const coin = asset;
     if (!coin) return;
     const ticket = ++request;
     at('refresh').disabled = true;
+    at('refresh-status').dataset.state = 'pending';
+    at('refresh-status').textContent = 'Đang cập nhật dữ liệu thị trường…';
     reset();
     status('Đang kiểm tra dữ liệu.');
-    await Promise.allSettled([loadPrice(coin, ticket), (async () => {
+    at('candidate-note').textContent = 'Đang đọc ứng viên đã lưu…';
+    at('research-link').hidden = true;
+    const research = readObservationReports(coin, ticket).then(() => {
+      if (ticket === request) renderConfiguration(renderCandidates());
+    }).catch(error => {
+      if (ticket === request) status('Không thể đọc cấu hình: ' + error.message);
+    });
+    await Promise.allSettled([research, loadPrice(coin, ticket), (async () => {
       try {
         const volumes = new Map();
         const bars = await fullDaily(coin, volumes);
@@ -418,11 +635,17 @@ const MISOverview = (() => {
         const snapshot = await researchSnapshot(coin, bars, btc, fearObservations);
         if (ticket !== request) return;
         currentSnapshot = snapshot;
+        await research;
+        if (ticket !== request) return;
+        at('refresh-status').dataset.state = 'success';
+        at('refresh-status').textContent = 'Đã tải dữ liệu thị trường lúc ' + new Date().toISOString().slice(0, 19).replace('T', ' ') + ' UTC.';
         await recalculate(snapshot);
       } catch (error) {
         if (ticket === request) {
+          at('refresh-status').dataset.state = 'error';
+          at('refresh-status').textContent = 'Không cập nhật được dữ liệu thị trường: ' + error.message;
           status('Không thể xác nhận CES: ' + error.message);
-          at('decision').textContent = 'RISK ALERT · Chờ dữ liệu hoặc cấu hình hợp lệ.';
+          showDecision('RISK ALERT · Chờ dữ liệu hoặc cấu hình hợp lệ.');
         }
       }
     })()]);
@@ -433,17 +656,7 @@ const MISOverview = (() => {
     const ticket = ++signalRequest;
     try {
         const { a, b, end, fear, snapshotId } = snapshot;
-        const entries = MISStrategy.candidates(asset);
-        const select = at('candidate');
-        select.replaceChildren(new Option('Cấu hình đang soạn', ''), ...entries.map(row =>
-          new Option('CES-' + row.mode + ' · #' + row.rank + ' · ' + row.runId.slice(0, 8), row.id)));
-        const id = localStorage.getItem(selectionKey(asset)) ?? entries[0]?.id;
-        const candidate = entries.find(row => row.id === id);
-        select.value = candidate?.id ?? '';
-        if (candidate && localStorage.getItem(selectionKey(asset)) === null) {
-          localStorage.setItem(selectionKey(asset), candidate.id);
-        }
-        const state = MISStrategy.model(asset, candidate);
+        const state = renderConfiguration(renderCandidates());
         const saved = state.flex;
         const flex = CESAuto.lock(saved);
         const adjusted = saved.btcDrawdown !== flex.btcDrawdown || saved.belowEMA200 !== flex.belowEMA200;
@@ -456,42 +669,29 @@ const MISOverview = (() => {
         renderSignal(...entry, flex, end, adjusted);
         at('identity').textContent = 'Cấu hình ' + strategyId.slice(0, 12) + ' · Snapshot ' + snapshotId.slice(0, 12);
         at('identity').title = strategyId + ' / ' + snapshotId;
-        const weights = MISStrategy.normalizedWeights(saved.dynamic);
-        const indicators = saved.dynamic.flatMap((row, i) => row.enabled ? [CESDynamic.name(row) + ' ' + (row.type === 'legacy' ? '' : row.tf + ' ' + row.p + '/' + row.q + ' ') + weights[i] + '%'] : []);
-        const allocation = ['A', 'B'].map(mode => {
-          const { rules, trailingAllocation } = MISStrategy.rulesFor(mode, state.rules[mode]);
-          return 'CES-' + mode + ' · mua ' + rules.buy.map(leg => leg.pct + '% tại −' + leg.drop + '%').join(', ') +
-            ' · bán ' + rules.sell.map(leg => leg.pct + '% tại +' + leg.gain + '%').join(', ') +
-            ' · trailing ' + trailingAllocation + '% khi giảm ' + rules.trail + '%';
-        });
-        let metrics = 'Chưa có kết quả kiểm thử cho bản đang soạn.';
-        if (candidate) {
-          const scores = ['ROI', 'CAGR', 'MDD', 'MAE'].map(metric =>
-            metric + ' ' + format(candidate[metric.toLowerCase()]) + '%').join(' · ');
-          const period = Array.isArray(candidate.inSample) && candidate.inSample.length === 2
-            ? candidate.inSample.join('–') : 'Chưa lưu ngày trong mẫu';
-          metrics = 'Trong mẫu · ' + scores + ' · ' + period + ' · Run ' + candidate.runId.slice(0, 8);
-        }
-        at('config-summary').textContent = [...indicators, ...allocation, metrics].join(' | ');
-        at('pin').disabled = false;
       } catch (error) {
         if (ticket !== signalRequest || currentSnapshot !== snapshot) return;
         status('Không thể xác nhận CES: ' + error.message);
-        at('decision').textContent = 'RISK ALERT · Chờ dữ liệu hoặc cấu hình hợp lệ.';
+        showDecision('RISK ALERT · Chờ dữ liệu hoặc cấu hình hợp lệ.');
     }
   }
 
   function reset() {
-    at('config-summary').textContent = '';
-    at('candidate').replaceChildren(new Option('Cấu hình đang soạn', ''));
+    for (const field of ['config-summary', 'weight-total', 'next', 'allocation']) at(field).textContent = '—';
+    at('rows').replaceChildren();
+    at('archived').hidden = true;
+    at('weights').replaceChildren();
+    at('rules').hidden = true;
+    at('condition-list').replaceChildren();
+    at('hard-gates').hidden = true;
+    at('kpis').hidden = true;
+    at('progress').removeAttribute('value');
+    for (const field of ['count', 'required', 'missing']) at(field).textContent = '—';
     currentSnapshot = null;
-    at('pin').disabled = true;
-    at('pin-status').textContent = '';
     at('identity').textContent = 'Cấu hình và snapshot: chờ dữ liệu';
     at('identity').removeAttribute('title');
     zoneIndex = null;
     zoneBand = null;
-    at('eligibility').textContent = 'Chờ dữ liệu';
     at('approval').textContent = 'Chiến lược: Chưa có hồ sơ kích hoạt được phê duyệt';
     at('ema-label').textContent = 'Khoảng cách ' + asset + ' / EMA200W';
     for (const field of ['dd', 'ema']) at(field).textContent = '—';
@@ -504,7 +704,8 @@ const MISOverview = (() => {
     at('asof').textContent = 'As-of: — · Nến xác nhận: —';
     at('zone').textContent = 'Chưa có drawdown của tài sản.';
     document.querySelectorAll('.overview-zones li').forEach(item => item.removeAttribute('aria-current'));
-    at('decision').textContent = 'WAIT · Chờ dữ liệu đã xác nhận.';
+    at('eligibility').textContent = 'Chờ dữ liệu';
+    showDecision('WAIT · Chờ dữ liệu đã xác nhận.');
     dailyBars = [];
     volumeByTime = new Map();
     observations = new Map();
@@ -514,16 +715,24 @@ const MISOverview = (() => {
   function select(coin) {
     if (asset === coin) { draw(); return; }
     asset = coin;
+    observationMode = undefined;
+    observationReports = {};
+    reportReadFailed = false;
     reset();
     refresh();
   }
 
-  at('candidate').addEventListener('change', () => {
-    localStorage.setItem(selectionKey(asset), at('candidate').value);
+  at('mode').addEventListener('change', () => {
+    observationMode = at('mode').value;
     if (currentSnapshot) recalculate(currentSnapshot);
+    else renderConfiguration(renderCandidates());
+    at('mode').focus();
   });
-  window.addEventListener('mis-strategy-change', event => {
-    if (event.detail.asset === asset && currentSnapshot) recalculate(currentSnapshot);
+  window.addEventListener('mis-strategy-change', async event => {
+    if (event.detail.asset !== asset || !currentSnapshot) return;
+    const ticket = request;
+    await readObservationReports(asset, ticket);
+    if (ticket === request && currentSnapshot) recalculate(currentSnapshot);
   });
   const chartInspector = MISOverviewInteraction.create({
     canvases: { price: at('chart'), mfi: at('mfi-chart'), rsi: at('rsi-chart') },
@@ -547,20 +756,5 @@ const MISOverview = (() => {
   window.addEventListener('offline', syncLive);
   window.addEventListener('pagehide', () => { live.stop(); clearInterval(fearTimer); fearTimer = null; });
   window.addEventListener('pageshow', syncLive);
-  at('pin').addEventListener('click', async () => {
-    const snapshot = currentSnapshot;
-    if (!snapshot) return;
-    const coin = asset;
-    at('pin').disabled = true;
-    try {
-      await pinnedResearchSnapshot(coin, snapshot);
-      window.dispatchEvent(new Event('mis-snapshot-pinned'));
-      if (snapshot === currentSnapshot) at('pin-status').textContent = 'Đã ghim ' + coin + ' đến ' + date(snapshot.end);
-    } catch {
-      if (snapshot === currentSnapshot) at('pin-status').textContent = 'Không lưu được snapshot.';
-    } finally {
-      if (snapshot === currentSnapshot) at('pin').disabled = false;
-    }
-  });
   return { select, setActive };
 })();

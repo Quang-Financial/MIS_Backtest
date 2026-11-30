@@ -54,18 +54,46 @@ test('ranking is risk-filtered, capped, immutable and scoped to asset and run', 
   const { flex, rules } = strategy.read('BTC');
   const row = index => ({ roi: 50 - index, cagr: 5, mdd: -10, mae: -5, flex, rules: rules.A,
     status: 'pass', oosStatus: 'Đạt giới hạn', trades: [{ date: '2020-01-01', action: 'BUY', price: 3, qty: index }] });
-  const results = [row(0), row(1), ...Array.from({ length: 25 }, (_, i) => row(i + 2))];
+  const results = Array.from({ length: 40 }, (_, i) => row(i));
   results[0].status = 'MAE';
-  results[1].oosStatus = 'Không đạt';
+  for (const candidate of results) candidate.oosStatus = 'Không đạt';
   const report = { coin: 'BTC', mode: 'A', results, provenance: { runId: 'run-1', snapshotId: 's' } };
   strategy.record(report);
   const candidates = strategy.candidates('BTC');
   assert.equal(candidates.length, 20);
-  assert.equal(candidates[0].roi, 48);
-  report.results[2].roi = 999;
+  assert.equal(candidates[0].roi, 49);
+  assert.equal(strategy.eligibleInSample(report).length, 39);
+  report.results[1].roi = 999;
   strategy.record(report);
-  assert.equal(strategy.candidates('BTC')[0].roi, 48);
+  assert.equal(strategy.candidates('BTC')[0].roi, 49);
   assert.equal(strategy.candidates('ETH').length, 0);
   strategy.record({ ...report, provenance: { ...report.provenance, runId: 'run-2' }, partial: true });
   assert.equal(strategy.candidates('BTC').length, 20);
+});
+
+test('missing, rejected and legacy runs leave distinct storage evidence', () => {
+  const { storage, strategy } = setup();
+  const root = 'mis-strategy-v181:run:';
+  const btc = root + 'BTC:';
+  const { flex, rules } = strategy.read('BTC');
+  const eligible = { flex, rules: rules.A, status: 'pass', oosStatus: 'Đạt giới hạn',
+    trades: [{ date: '2020-01-01', action: 'BUY', price: 3, qty: 1 }] };
+  const report = { coin: 'BTC', mode: 'A', results: [eligible], provenance: { runId: 'partial' } };
+
+  strategy.record({ ...report, partial: true });
+  strategy.record({ ...report, coin: 'ETH', partial: false });
+  assert.equal(Object.keys(storage).filter(key => key.startsWith(btc)).length, 0);
+  assert.equal(strategy.candidates('BTC').length, 0);
+  assert.equal(strategy.candidates('ETH').length, 1);
+
+  strategy.record({ ...report, provenance: { runId: 'rejected' },
+    results: [{ ...eligible, status: 'MAE', oosStatus: 'Không đạt' }] });
+  assert.equal(JSON.parse(storage.getItem(btc + 'A:rejected')).rows.length, 0);
+  assert.equal(strategy.candidates('BTC').length, 0);
+
+  storage.setItem(btc + 'A:legacy', JSON.stringify({ recordedAt: 0, rows: [{ id: 'legacy:0',
+    runId: 'legacy', mode: 'A', rank: 1, flex, rules: rules.A }] }));
+  const [legacy] = strategy.candidates('BTC');
+  assert.equal(legacy.id, 'legacy:0');
+  assert.equal(legacy.inSample, undefined);
 });
