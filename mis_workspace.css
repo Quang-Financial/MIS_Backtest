@@ -252,3 +252,6 @@ iframe{min-height:0;vertical-align:top}
 @media(min-width:1320px){
   .overview-action-grid{margin-inline:max(-31px,calc((1320px - 100vw) / 2));margin-top:-10px}
 }
+
+#overview-status.overview-status-confirmed{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.overview-observation #overview-refresh{min-width:min(230px,100%)}

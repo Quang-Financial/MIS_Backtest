@@ -2,7 +2,9 @@
 
 // Existing OHLC and Fear loaders report progress through this callback.
 function status(message) {
-  document.getElementById('overview-status').textContent = message;
+  const output = document.getElementById('overview-status');
+  output.textContent = message;
+  output.classList.toggle('overview-status-confirmed', message === 'Đã cập nhật dữ liệu xác nhận.');
 }
 
 const MISOverview = (() => {
