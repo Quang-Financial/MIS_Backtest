@@ -1,9 +1,186 @@
 const BTC_HISTORY_URL='./btc_bitstamp_preokx.json';
 let dataState=null;
 async function bitstampBTC(){const r=await fetch(BTC_HISTORY_URL,{cache:'no-cache'});if(!r.ok)throw Error('Không tải được lịch sử BTC 2015: HTTP '+r.status);const j=await r.json();if(!Array.isArray(j.bars))throw Error('Lịch sử BTC bổ sung không hợp lệ');return j.bars.map(x=>({t:x[0],o:x[1],h:x[2],l:x[3],c:x[4],source:'Bitstamp BTC/USD'}));}
-async function okxDaily(coin,force=false){const key='mis-ces-daily-'+coin;let old=[];try{old=JSON.parse(localStorage.getItem(key)||'[]')}catch{}const map=new Map(old.map(b=>[b.t,b]));let after=null;const latest=old.length?Math.max(...old.map(x=>x.t)):0;let reached=false;
-for(let page=0;page<110;page++){status(`Cập nhật ${coin} từ OKX: trang ${page+1}...`);const q=new URLSearchParams({instId:coin+'-USDT',bar:'1Dutc',limit:'100'});if(after!==null)q.set('after',after);const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),15000);let data;try{const r=await fetch('https://www.okx.com/api/v5/market/history-candles?'+q,{signal:ctrl.signal,cache:'no-store'});if(!r.ok)throw Error('OKX HTTP '+r.status);const j=await r.json();if(j.code!=='0'||!Array.isArray(j.data))throw Error('OKX: '+(j.msg||'phản hồi sai'));data=j.data}finally{clearTimeout(timer)}if(!data.length)break;for(const x of data){const b={t:+x[0],o:+x[1],h:+x[2],l:+x[3],c:+x[4],source:'OKX '+coin+'/USDT'};if(String(x[8])==='1'&&[b.t,b.o,b.h,b.l,b.c].every(Number.isFinite)&&b.o>0&&b.l>0&&b.h>=Math.max(b.o,b.c,b.l)&&b.l<=Math.min(b.o,b.c))map.set(b.t,b)}const oldest=Math.min(...data.map(x=>+x[0]));if(!Number.isFinite(oldest)||oldest===after||data.length<100)break;after=oldest;if(old.length&&oldest<=latest-86400000*2){reached=true;break;}}
-const bars=[...map.values()].sort((a,b)=>a.t-b.t);try{localStorage.setItem(key,JSON.stringify(bars))}catch{}return bars;}
-async function fullDaily(coin){const okx=await okxDaily(coin);if(coin!=='BTC')return okx;const legacy=await bitstampBTC();const earliest=okx[0]?.t??Infinity;return [...legacy.filter(x=>x.t<earliest),...okx];}
-async function fearDaily(){status('Đang tải Fear & Greed lịch sử...');const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),20000);try{const r=await fetch('https://api.alternative.me/fng/?limit=0&format=json',{signal:ctrl.signal});if(!r.ok)throw Error('Fear Index HTTP '+r.status);const j=await r.json();if(!Array.isArray(j.data))throw Error('Fear Index: phản hồi không hợp lệ');return new Map(j.data.map(x=>[MISCES.iso(Number(x.timestamp)*1000),Number(x.value)]).filter(x=>Number.isFinite(x[1])))}catch(e){throw Error('Không tải được Fear & Greed: '+(e.name==='AbortError'?'quá 20 giây':e.message))}finally{clearTimeout(timer)}}
-function validate(bars,name){if(bars.length<1450)throw Error(name+' chỉ có '+bars.length+' ngày; cần ≥1450 ngày để khởi tạo EMA200 tuần.');for(let i=1;i<bars.length;i++)if(bars[i].t-bars[i-1].t!==day)throw Error(name+' thiếu ngày giữa '+MISCES.iso(bars[i-1].t)+' và '+MISCES.iso(bars[i].t));}
+async function okxDaily(coin, force = false, volumeByTime = null) {
+  const key = 'mis-ces-daily-' + coin;
+  // Base volume is display-only. The legacy OHLC cache and research snapshots keep their row shape.
+  const volumeKey = 'mis-overview-okx-base-volume-v1-' + coin;
+  let old = [];
+  try { old = JSON.parse(localStorage.getItem(key) || '[]'); } catch {}
+  if (volumeByTime) {
+    try {
+      for (const [time, volume] of JSON.parse(localStorage.getItem(volumeKey) || '[]')) {
+        if (Number.isFinite(time) && (volume === null || (Number.isFinite(volume) && volume >= 0))) {
+          volumeByTime.set(time, volume);
+        }
+      }
+    } catch {}
+  }
+  const map = new Map(old.map(bar => [bar.t, bar]));
+  const missingVolumes = new Set(volumeByTime ? old.filter(bar => !volumeByTime.has(bar.t)).map(bar => bar.t) : []);
+  const latest = old.length ? Math.max(...old.map(bar => bar.t)) : 0;
+  let after = null;
+  let loadPrices = true;
+  for (let page = 0; page < 110; page++) {
+    status(`Cập nhật ${coin} từ OKX: trang ${page + 1}...`);
+    const query = new URLSearchParams({ instId: coin + '-USDT', bar: '1Dutc', limit: '100' });
+    if (after !== null) query.set('after', after);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    let data;
+    try {
+      const response = await fetch('https://www.okx.com/api/v5/market/history-candles?' + query,
+        { signal: controller.signal, cache: 'no-store' });
+      if (!response.ok) throw Error('OKX HTTP ' + response.status);
+      const payload = await response.json();
+      if (payload.code !== '0' || !Array.isArray(payload.data)) {
+        throw Error('OKX: ' + (payload.msg || 'phản hồi sai'));
+      }
+      data = payload.data;
+    } catch (error) {
+      // Once the normal OHLC refresh is complete, a sidecar outage must not block CES.
+      if (loadPrices) throw error;
+      break;
+    } finally {
+      clearTimeout(timer);
+    }
+    for (const row of data) {
+      const bar = { t: +row[0], o: +row[1], h: +row[2], l: +row[3], c: +row[4], source: 'OKX ' + coin + '/USDT' };
+      if (String(row[8]) !== '1' || ![bar.t, bar.o, bar.h, bar.l, bar.c].every(Number.isFinite) ||
+          bar.o <= 0 || bar.l <= 0 || bar.h < Math.max(bar.o, bar.c, bar.l) ||
+          bar.l > Math.min(bar.o, bar.c)) continue;
+      // Backfill pages exist for volume coverage only. Preserve the OHLC cache past the legacy stop point.
+      if (loadPrices) map.set(bar.t, bar);
+      if (volumeByTime) {
+        const raw = row[5];
+        const volume = typeof raw === 'number' || (typeof raw === 'string' && raw.trim()) ? Number(raw) : NaN;
+        volumeByTime.set(bar.t, Number.isFinite(volume) && volume >= 0 ? volume : null);
+        missingVolumes.delete(bar.t);
+      }
+    }
+    if (data.length < 100) {
+      for (const time of missingVolumes) volumeByTime.set(time, null);
+      break;
+    }
+    const oldest = Math.min(...data.map(row => +row[0]));
+    if (!Number.isFinite(oldest) || oldest === after) break;
+    after = oldest;
+    if (old.length && oldest <= latest - 86400000 * 2) {
+      loadPrices = false;
+      if (!missingVolumes.size) break;
+    }
+  }
+  const bars = [...map.values()].sort((a, b) => a.t - b.t);
+  try { localStorage.setItem(key, JSON.stringify(bars)); } catch {}
+  if (volumeByTime) {
+    try { localStorage.setItem(volumeKey, JSON.stringify([...volumeByTime])); } catch {}
+  }
+  return bars;
+}
+async function fullDaily(coin, volumeByTime = null) {
+  const okx = await okxDaily(coin, false, volumeByTime);
+  if (coin !== 'BTC') return okx;
+  const legacy = await bitstampBTC();
+  const earliest = okx[0]?.t ?? Infinity;
+  return [...legacy.filter(row => row.t < earliest), ...okx];
+}
+async function fearDaily(observedByDate = null, announce = true) {
+  if (announce) status('Đang tải Fear & Greed lịch sử...');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const response = await fetch('https://api.alternative.me/fng/?limit=0&format=json', { signal: controller.signal });
+    if (!response.ok) throw Error('Fear Index HTTP ' + response.status);
+    const payload = await response.json();
+    if (!Array.isArray(payload.data)) throw Error('Fear Index: phản hồi không hợp lệ');
+    if (observedByDate) {
+      // Alternative.me provides strings. A blank or null score must never appear as an observed zero.
+      const integer = raw => typeof raw === 'number' || (typeof raw === 'string' && /^\d+$/.test(raw.trim()))
+        ? Number(raw) : NaN;
+      for (const row of payload.data) {
+        const timestamp = integer(row?.timestamp);
+        const value = integer(row?.value);
+        if (Number.isSafeInteger(timestamp) && timestamp > 0 && timestamp <= 8640000000000 &&
+            Number.isInteger(value) && value >= 0 && value <= 100) {
+          observedByDate.set(MISCES.iso(timestamp * 1000), value);
+        }
+      }
+    }
+    // Preserve the established CES input contract.
+    return new Map(payload.data.map(row => [MISCES.iso(Number(row.timestamp) * 1000), Number(row.value)])
+      .filter(row => Number.isFinite(row[1])));
+  } catch (error) {
+    throw Error('Không tải được Fear & Greed: ' + (error.name === 'AbortError' ? 'quá 20 giây' : error.message));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function validate(bars, name) {
+  if (bars.length) MISCES.validateDailyDates(bars, name);
+  const fullWeeks = MISCES.aggregate(bars, 'week').filter(bar => bar.n === 7).length;
+  if (fullWeeks < 200) {
+    throw Error(name + ' chỉ có ' + fullWeeks + ' tuần đầy đủ; cần 200 tuần để khởi tạo EMA200 tuần.');
+  }
+}
+
+// Bound evaluation by common closed dates while preserving the earlier BTC peak history.
+function alignSignalData(coin, assetBars, btcBars) {
+  const start = Math.max(assetBars[0]?.t ?? Infinity, btcBars[0]?.t ?? Infinity);
+  const end = Math.min(assetBars.at(-1)?.t ?? -Infinity, btcBars.at(-1)?.t ?? -Infinity);
+  const inRange = bar => bar.t >= start && bar.t <= end;
+  const a = assetBars.filter(inRange);
+  const b = btcBars.filter(bar => bar.t <= end);
+  validate(a, coin);
+  validate(b, 'BTC');
+  return { start, end, a, b };
+}
+
+function canonicalResearchValue(value) {
+  if (Array.isArray(value)) return value.map(canonicalResearchValue);
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonicalResearchValue(value[key])]));
+}
+
+async function researchHash(value) {
+  const bytes = new TextEncoder().encode(JSON.stringify(canonicalResearchValue(value)));
+  const hash = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function researchSnapshot(coin, assetBars, btcBars, fear, requestedEnd = Infinity, now = Date.now()) {
+  const day = 86400000;
+  const cutoff = Math.min(requestedEnd, Math.floor(now / day) * day - day);
+  const closed = bars => bars.filter(row => row.t <= cutoff);
+  const aligned = alignSignalData(coin, closed(assetBars), closed(btcBars));
+  const sentiment = new Map([...fear].filter(([date]) => date <= MISCES.iso(aligned.end)).sort(([a], [b]) => a.localeCompare(b)));
+  const snapshotId = await researchHash({ schema: 1, coin, cutoff: aligned.end,
+    asset: aligned.a, btc: aligned.b, fear: [...sentiment] });
+  return { ...aligned, fear: sentiment, snapshotId };
+}
+
+// A separate database keeps pinned research inputs away from existing reports.
+async function pinnedResearchSnapshot(coin, value) {
+  const db = await new Promise((resolve, reject) => {
+    const request = indexedDB.open('mis-research-snapshots-v1', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('snapshots');
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction('snapshots', value ? 'readwrite' : 'readonly');
+      const store = tx.objectStore('snapshots');
+      const request = value ? store.put(value, coin) : store.get(coin);
+      tx.oncomplete = () => resolve(request.result);
+      tx.onerror = tx.onabort = () => reject(tx.error || Error('Không thể lưu snapshot'));
+    });
+  } finally { db.close(); }
+}
+
+async function restorePinnedResearch(coin, requestedEnd) {
+  const saved = await pinnedResearchSnapshot(coin);
+  if (!saved || saved.end !== requestedEnd) throw Error('Snapshot đã ghim không khớp tài sản và ngày kết thúc');
+  const restored = await researchSnapshot(coin, saved.a, saved.b, saved.fear, saved.end);
+  if (restored.snapshotId !== saved.snapshotId) throw Error('Hash snapshot đã ghim không hợp lệ');
+  return restored;
+}

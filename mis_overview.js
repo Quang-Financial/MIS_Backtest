@@ -1,0 +1,566 @@
+'use strict';
+
+// Existing OHLC and Fear loaders report progress through this callback.
+function status(message) {
+  document.getElementById('overview-status').textContent = message;
+}
+
+const MISOverview = (() => {
+  const at = id => document.getElementById('overview-' + id);
+  const dayMs = 86400000;
+  const format = value => Number.isFinite(value)
+    ? value.toLocaleString('vi-VN', { maximumFractionDigits: 2 }) : '—';
+  const date = value => Number.isFinite(value) ? new Date(value).toISOString().slice(0, 10) : '—';
+  const utc = value => Number.isFinite(value) ? new Date(value).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : '—';
+  let asset;
+  let request = 0;
+  let signalRequest = 0;
+  const selectionKey = coin => 'mis-v181-observation:' + coin;
+  let dailyBars = [];
+  let volumeByTime = new Map();
+  let observations = new Map();
+  let chart;
+  let zoneIndex = null;
+  let zoneBand = null;
+  let currentSnapshot = null;
+  let overviewActive = false;
+  let liveSample = null;
+  let fearTimer = null;
+  const liveLabels = {
+    connecting: 'Đang kết nối nến Live',
+    live: 'LIVE · WebSocket',
+    fallback: 'LIVE · REST dự phòng',
+    stale: 'Live gián đoạn · Dữ liệu có thể đã cũ',
+    closed: 'Đang chờ nến Live mới',
+    inactive: 'Live tạm dừng',
+  };
+
+  const frameNames = { D: 'ngày', W: 'tuần', M: 'tháng' };
+  const fearColors = [
+    [25, '#b22128'], [45, '#c05515'], [56, '#a37c00'], [76, '#4c9a42'], [101, '#17633a']
+  ];
+  const fearColor = value => fearColors.find(([limit]) => value < limit)[1];
+  const priceLabel = value => value.toLocaleString('vi-VN', {
+    maximumSignificantDigits: 6
+  });
+
+  function splitInput(bars, getValue) {
+    const input = [];
+    const positions = [];
+    for (const [index, bar] of bars.entries()) {
+      if (index && bars[index - 1].end !== bar.t) input.push(null);
+      positions.push(input.length);
+      input.push(getValue(bar));
+    }
+    return { input, positions };
+  }
+
+  function indicatorValues(bars, getValue, calculate, period) {
+    const { input, positions } = splitInput(bars, getValue);
+    const values = calculate(input, period);
+    return positions.map(position => values[position]);
+  }
+
+  function updateChart() {
+    const timeframe = at('chart-frame').value;
+    const settings = MISIndicatorSettings.get();
+    const now = Date.now();
+    const confirmed = MISOverviewChartData.aggregate(dailyBars, volumeByTime, timeframe, now);
+    const provisional = liveSample && liveSample.asset === asset && liveSample.frame === timeframe ? liveSample.bar : null;
+    const bars = MISOverviewLiveData.merge(confirmed, provisional, timeframe, now);
+    const size = 180;
+    const visible = bars.slice(-size);
+    const weeks = settings.ema ?
+      (timeframe === 'W' ? confirmed : MISOverviewChartData.aggregate(dailyBars, volumeByTime, 'W', now)) : [];
+    const weeklyCloses = weeks.map(bar => bar.c);
+    const ema = MISCES.ema(weeklyCloses, 200);
+    const displayEMA = MISOverviewChartData.alignWeeklyEMA(visible, weeks, ema);
+    const hasLive = Boolean(visible.at(-1)?.provisional);
+    if (settings.ema && hasLive) {
+      const weekStart = MISOverviewLiveData.periodAt(now, 'W').start;
+      displayEMA[displayEMA.length - 1] = weeks.at(-1)?.end === weekStart ?
+        MISCES.ema([...weeklyCloses, visible.at(-1).c], 200).at(-1) : null;
+    }
+    const displayFear = settings.fear ? MISOverviewChartData.alignFear(visible.filter(bar => !bar.provisional), observations) : [];
+    const lastFear = displayFear.at(-1);
+    if (settings.fear && hasLive) displayFear.push(null);
+    chart = { bars: visible, settings, timeframe,
+      ema: displayEMA,
+      fear: displayFear,
+      mfi: settings.mfi ? indicatorValues(bars, bar => ({
+        high: bar.h, low: bar.l, close: bar.c, volume: bar.v
+      }), MISIndicators.calculateMFI, settings.mfiPeriod).slice(-size) : [],
+      rsi: settings.rsi ? indicatorValues(bars, bar => bar.c,
+        MISIndicators.calculateRSI, settings.rsiPeriod).slice(-size) : [] };
+    at('chart-caption').textContent = 'Nến ' + frameNames[timeframe] +
+      (hasLive ? ' đã đóng + nến đang hình thành' : ' đã đóng') + ' · UTC';
+    at('chart').setAttribute('aria-label', 'Biểu đồ nến ' + frameNames[timeframe] + ' ' + (asset || ''));
+    at('chart-empty').hidden = visible.length > 0;
+    at('chart-empty').textContent = 'Chưa có nến ' + frameNames[timeframe] + ' đầy đủ đã đóng.';
+    at('chart-range').textContent = visible.length ? date(visible[0].t) + ' → ' +
+      date(hasLive ? now : visible.at(-1).end - dayMs) + ' · UTC · ' +
+      (hasLive ? 'Giá nến đang hình thành ' : 'Giá đóng ') + priceLabel(visible.at(-1).c) : '-';
+    at('fear-info').hidden = !settings.fear;
+    at('fear-status').hidden = !settings.fear;
+    if (!settings.fear) at('fear-note').open = false;
+    at('fear-status').textContent = settings.fear ?
+      'Fear & Greed: ' + (Number.isFinite(lastFear) ? format(lastFear) : '—') +
+      ' · Khung ' + frameNames[timeframe] + (asset && asset !== 'BTC' ? ' · Tham chiếu BTC' : '') : '';
+    for (const name of ['mfi', 'rsi']) {
+      at(name + '-panel').hidden = !settings[name];
+      if (!settings[name]) continue;
+      const last = chart[name].at(-1);
+      at(name + '-status').textContent = name.toUpperCase() + ' (' + settings[name + 'Period'] + ') (' +
+        settings[name + 'Low'] + '/' + settings[name + 'High'] + '): gần nhất ' +
+        (Number.isFinite(last) ? format(last) : '—') + (hasLive ? ' (chưa đóng)' : '');
+    }
+    chartInspector.update(asset, chart);
+    draw();
+  }
+
+  function onLive(sample) {
+    const redraw = !liveSample || liveSample.bar !== sample.bar;
+    liveSample = sample;
+    const state = at('live-status');
+    state.dataset.state = sample.state;
+    const label = liveLabels[sample.state];
+    if (state.textContent !== label) state.textContent = label;
+    at('live-updated').textContent = sample.updatedAt ?
+      'Cập nhật ' + new Date(sample.updatedAt).toISOString().slice(0, 19).replace('T', ' ') + ' UTC' : '';
+    if (redraw) updateChart();
+  }
+
+  function syncLive() {
+    const active = overviewActive && document.visibilityState === 'visible';
+    if (active && navigator.onLine && asset) live.start(asset, at('chart-frame').value);
+    else {
+      const last = liveSample;
+      live.stop();
+      if (active && !navigator.onLine) onLive({ ...last, bar: null, state: 'stale' });
+    }
+    if (active && fearTimer === null) {
+      fearTimer = setInterval(async () => {
+        if (!navigator.onLine) return;
+        const observed = new Map();
+        try {
+          await fearDaily(observed, false);
+          if (overviewActive && document.visibilityState === 'visible') {
+            observations = observed;
+            updateChart();
+          }
+        } catch {
+          // Preserve the last observations if Alternative.me is unavailable.
+        }
+      }, 15 * 60 * 1000);
+    } else if (!active && fearTimer !== null) {
+      clearInterval(fearTimer);
+      fearTimer = null;
+    }
+  }
+
+  function setActive(value) {
+    overviewActive = value;
+    syncLive();
+  }
+
+  function surface(canvas, bars) {
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    if (!width || !height) return null;
+    const ratio = window.devicePixelRatio || 1;
+    canvas.width = width * ratio;
+    canvas.height = height * ratio;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(ratio, ratio);
+    ctx.font = '11px system-ui';
+    const left = 36;
+    const right = width - 70;
+    const top = 14;
+    const bottom = height - 23;
+    const step = (right - left) / Math.max(1, bars.length);
+    const x = index => left + step * (index + .5);
+    return { ctx, width, left, right, top, bottom, step, x };
+  }
+
+  function yScale(surface, low, high) {
+    const { top, bottom } = surface;
+    return value => bottom - (value - low) * (bottom - top) / (high - low);
+  }
+
+  function stroke(ctx, x1, y1, x2, y2, color, width = 1) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  }
+
+  function grid(view, ticks, y, formatTick, side = 'right') {
+    const { ctx, left, right } = view;
+    for (const value of ticks) {
+      const height = y(value);
+      stroke(ctx, left, height, right, height, '#dfe8ea');
+      ctx.fillStyle = '#475e68';
+      ctx.textAlign = side === 'right' ? 'left' : 'right';
+      ctx.fillText(formatTick(value), side === 'right' ? right + 4 : left - 4, height + 4);
+    }
+    ctx.textAlign = 'left';
+  }
+
+  function timeLabels(view, bars) {
+    const { ctx, left, right, width, bottom, x } = view;
+    const steps = width < 450 ? 2 : 4;
+    const indices = new Set(Array.from({ length: steps + 1 }, (_, index) =>
+      Math.round(index * (bars.length - 1) / steps)));
+    ctx.fillStyle = '#475e68';
+    for (const index of indices) {
+      const label = date(bars[index].t);
+      const halfText = ctx.measureText(label).width / 2;
+      ctx.textAlign = 'center';
+      ctx.fillText(label, Math.min(right - halfText, Math.max(left + halfText, x(index))), bottom + 16);
+    }
+    ctx.textAlign = 'left';
+  }
+
+  function drawSeries(view, bars, values, y, color, pointRadius = 0) {
+    const { ctx, x } = view;
+    values.forEach((value, index) => {
+      if (!Number.isFinite(value)) return;
+      const previous = values[index - 1];
+      const shade = color(value);
+      if (Number.isFinite(previous) && bars[index - 1].end === bars[index].t) {
+        stroke(ctx, x(index - 1), y(previous), x(index), y(value), shade, 1.6);
+      }
+      if (pointRadius) {
+        ctx.fillStyle = shade;
+        ctx.beginPath();
+        ctx.arc(x(index), y(value), pointRadius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+  }
+
+  function drawPrice() {
+    const { bars, settings, ema, fear } = chart;
+    const view = surface(at('chart'), bars);
+    if (!view || !bars.length) return;
+    const { ctx, left, right, top, bottom, step, x } = view;
+    const low = Math.min(...bars.map(bar => bar.l), ...ema.filter(Number.isFinite));
+    const high = Math.max(...bars.map(bar => bar.h), ...ema.filter(Number.isFinite));
+    const margin = (high - low || high) * .04;
+    const y = yScale(view, low - margin, high + margin);
+    if (zoneBand) {
+      const upper = Math.max(top, y(zoneBand.high));
+      const lower = Math.min(bottom, y(zoneBand.low));
+      if (lower > upper) {
+        ctx.fillStyle = '#e3f1ed';
+        ctx.fillRect(left, upper, right - left, lower - upper);
+      }
+    }
+    grid(view, [low, (low + high) / 2, high], y, priceLabel);
+    const bodyWidth = Math.max(1, Math.min(step * .68, 14));
+    bars.forEach((bar, index) => {
+      const position = x(index);
+      const color = bar.c >= bar.o ? '#11705b' : '#b1393f';
+      stroke(ctx, position, y(bar.h), position, y(bar.l), color);
+      ctx.fillStyle = color;
+      ctx.fillRect(position - bodyWidth / 2, y(Math.max(bar.o, bar.c)),
+        bodyWidth, Math.max(1, Math.abs(y(bar.o) - y(bar.c))));
+      if (bar.provisional) {
+        ctx.fillStyle = 'rgba(36,86,106,.09)';
+        ctx.fillRect(position - step / 2, top, step, bottom - top);
+        ctx.fillStyle = '#24566a';
+        ctx.textAlign = 'right';
+        ctx.fillText('LIVE', Math.min(right, position + 14), top + 12);
+        ctx.textAlign = 'left';
+      }
+    });
+    if (settings.ema && ema.some(Number.isFinite)) {
+      ctx.setLineDash([5, 4]);
+      drawSeries(view, bars, ema, y, () => '#996016');
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#75470d';
+      ctx.fillText('EMA200W', left + 4, top + 12);
+    }
+    const fearY = settings.fear ? yScale(view, 0, 100) : null;
+    if (fearY) {
+      const observed = [0, 25, 50, 75, 100];
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#475e68';
+      observed.forEach(value => ctx.fillText(value, left - 4, fearY(value) + 4));
+      ctx.textAlign = 'left';
+      drawSeries(view, bars, fear, fearY, fearColor, Math.min(2.6, Math.max(1.5, step / 3)));
+    }
+    timeLabels(view, bars);
+    chartInspector.overlay('price', view, y, fearY);
+  }
+
+  function drawOscillator(name, color) {
+    const { bars, settings } = chart;
+    const view = surface(at(name + '-chart'), bars);
+    if (!view || !bars.length) return;
+    const { ctx, left, right } = view;
+    const y = yScale(view, 0, 100);
+    grid(view, [0, 50, 100], y, String);
+    ctx.setLineDash([4, 4]);
+    for (const threshold of [settings[name + 'Low'], settings[name + 'High']]) {
+      stroke(ctx, left, y(threshold), right, y(threshold), '#8d6334');
+      ctx.fillStyle = '#75470d';
+      ctx.fillText(threshold, right + 26, y(threshold) + 4);
+    }
+    ctx.setLineDash([]);
+    drawSeries(view, bars, chart[name], y, () => color, 1.4);
+    timeLabels(view, bars);
+    chartInspector.overlay(name, view, y);
+  }
+
+  function draw() {
+    if (!chart) return;
+    drawPrice();
+    if (chart.settings.mfi) drawOscillator('mfi', '#7253a4');
+    if (chart.settings.rsi) drawOscillator('rsi', '#1d609d');
+  }
+
+  function zoneFor(bars) {
+    const peak = bars.reduce((max, row) => Math.max(max, row.h), 0);
+    if (!peak || !bars.length) return;
+    const { drawdown: dd, index } = MISResearchWorkspace.zone(peak, bars.at(-1).c);
+    zoneIndex = index;
+    zoneBand = { low: peak * .45, high: peak * .50 };
+    draw();
+    document.querySelectorAll('.overview-zones li').forEach((item, i) => {
+      if (i === index) item.setAttribute('aria-current', 'true');
+      else item.removeAttribute('aria-current');
+    });
+    at('zone').textContent = asset + ' giảm ' + format(dd) + '% · Z' + index +
+      ' · Giá đóng ngày ' + date(bars.at(-1).t) + ' so với đỉnh giá cao trong chuỗi tài sản; khác BTC gate theo tuần.';
+  }
+
+  function renderSignal(time, signal, flex, end, adjusted) {
+    const dd = Number.isFinite(signal.btcDD);
+    const ema = Number.isFinite(signal.ema200) && signal.ema200 > 0 && Number.isFinite(signal.close);
+    const score = Number.isFinite(signal.score);
+    const stale = Date.now() - end > 3 * dayMs || Date.now() - time > 8 * dayMs;
+    at('asof').textContent = 'As-of dữ liệu: ' + utc(end + dayMs) + ' · Nến tuần xác nhận: ' + utc(time);
+    at('approval').textContent = 'Chiến lược: Chưa có hồ sơ kích hoạt được phê duyệt' +
+      (adjusted ? ' · Cấu hình lưu khác khóa nghiên cứu Auto.' : '');
+    at('cycle').textContent = stale || !ema ? 'Chờ dữ liệu mới' :
+      signal.close < signal.ema200 ? 'Dưới EMA200W' : 'Từ EMA200W trở lên';
+    at('dd').textContent = dd ? format(signal.btcDD) + '%' : '—';
+    at('ema').textContent = ema ? format(100 * (signal.close / signal.ema200 - 1)) + '%' : '—';
+    at('score').textContent = format(signal.score) + ' / 100';
+    at('gap').textContent = 'Còn thiếu điểm: ' + (score ? format(Math.max(0, flex.threshold - signal.score)) : '—');
+    const gate = (known, passes) => known ? (passes ? 'Đạt' : 'Chưa đạt') : 'Thiếu dữ liệu';
+    at('gate-dd').textContent = gate(dd, signal.btcDD <= -flex.btcDrawdown) + ' · ≥ ' + flex.btcDrawdown + '%';
+    at('gate-ema').textContent = flex.belowEMA200 ? gate(ema, signal.close < signal.ema200) : 'Bộ lọc tắt';
+    at('gate-score').textContent = gate(score, signal.score >= flex.threshold) + ' · ≥ ' + flex.threshold;
+    status(stale ? 'Dữ liệu nến đã cũ.' : score ? 'Đã cập nhật dữ liệu xác nhận.' : 'Thiếu dữ liệu chỉ báo.');
+    const hardPass = signal.btcDD <= -flex.btcDrawdown && signal.close < signal.ema200 &&
+      signal.details.every(item => !item.enabled || !item.hard || item.pass);
+    at('eligibility').textContent = stale || !score || !dd || !ema ? 'Chưa đủ dữ liệu mới'
+      : signal.valid ? 'Điều kiện nghiên cứu đạt' : 'Điều kiện nghiên cứu chưa đạt';
+    at('decision').textContent = stale ? 'RISK ALERT · Dữ liệu nến đã cũ.'
+      : !score || !dd || !ema ? 'RISK ALERT · Thiếu dữ liệu xác nhận.'
+      : signal.valid ? 'WATCH · Điều kiện nghiên cứu đạt, chờ cấu hình được phê duyệt.'
+      : hardPass && zoneIndex >= 1 ? 'WATCH · Vùng giả thuyết, điểm CES chưa đạt.'
+      : 'WAIT · Điều kiện CES chưa đạt.';
+  }
+
+  async function loadPrice(coin, ticket) {
+    try {
+      const query = new URLSearchParams({ instId: coin + '-USDT' });
+      const response = await fetch('https://www.okx.com/api/v5/market/ticker?' + query,
+        { signal: AbortSignal.timeout(10000), cache: 'no-store' });
+      if (!response.ok) return;
+      const payload = await response.json();
+      if (payload.code !== '0') return;
+      const row = payload.data?.[0];
+      const price = Number(row?.last);
+      const time = Number(row?.ts);
+      if (ticket === request && price > 0 && Number.isFinite(time) && time > 0 && time <= Date.now() &&
+          Date.now() - time <= 15 * 60000) {
+        at('price').textContent = format(price) + ' USDT';
+        at('price-time').textContent = 'OKX · ' + utc(time);
+      }
+    } catch {}
+  }
+
+  async function refresh() {
+
+    const coin = asset;
+    if (!coin) return;
+    const ticket = ++request;
+    at('refresh').disabled = true;
+    reset();
+    status('Đang kiểm tra dữ liệu.');
+    await Promise.allSettled([loadPrice(coin, ticket), (async () => {
+      try {
+        const volumes = new Map();
+        const bars = await fullDaily(coin, volumes);
+        if (ticket !== request) return;
+        dailyBars = bars;
+        volumeByTime = volumes;
+        updateChart();
+        zoneFor(bars);
+        const observedFear = new Map();
+        const fearPromise = fearDaily(observedFear).catch(() => new Map()).then(values => {
+          if (ticket === request) {
+            observations = observedFear;
+            updateChart();
+          }
+          return values;
+        });
+        const [btc, fearObservations] = await Promise.all([
+          coin === 'BTC' ? bars : fullDaily('BTC'), fearPromise
+        ]);
+        if (ticket !== request) return;
+        const snapshot = await researchSnapshot(coin, bars, btc, fearObservations);
+        if (ticket !== request) return;
+        currentSnapshot = snapshot;
+        await recalculate(snapshot);
+      } catch (error) {
+        if (ticket === request) {
+          status('Không thể xác nhận CES: ' + error.message);
+          at('decision').textContent = 'RISK ALERT · Chờ dữ liệu hoặc cấu hình hợp lệ.';
+        }
+      }
+    })()]);
+    if (ticket === request) at('refresh').disabled = false;
+  }
+
+  async function recalculate(snapshot) {
+    const ticket = ++signalRequest;
+    try {
+        const { a, b, end, fear, snapshotId } = snapshot;
+        const entries = MISStrategy.candidates(asset);
+        const select = at('candidate');
+        select.replaceChildren(new Option('Cấu hình đang soạn', ''), ...entries.map(row =>
+          new Option('CES-' + row.mode + ' · #' + row.rank + ' · ' + row.runId.slice(0, 8), row.id)));
+        const id = localStorage.getItem(selectionKey(asset)) ?? entries[0]?.id;
+        const candidate = entries.find(row => row.id === id);
+        select.value = candidate?.id ?? '';
+        if (candidate && localStorage.getItem(selectionKey(asset)) === null) {
+          localStorage.setItem(selectionKey(asset), candidate.id);
+        }
+        const state = MISStrategy.model(asset, candidate);
+        const saved = state.flex;
+        const flex = CESAuto.lock(saved);
+        const adjusted = saved.btcDrawdown !== flex.btcDrawdown || saved.belowEMA200 !== flex.belowEMA200;
+        const signals = CESDynamic.signals(a, b, fear, { flex, threshold: flex.threshold }).signals;
+        const entry = [...signals].filter(([time]) => time <= end + dayMs && time <= Date.now()).at(-1);
+        if (!entry) throw Error('Chưa có tuần xác nhận');
+        const strategyId = await researchHash(flex);
+        if (ticket !== signalRequest || currentSnapshot !== snapshot) return;
+        zoneFor(a);
+        renderSignal(...entry, flex, end, adjusted);
+        at('identity').textContent = 'Cấu hình ' + strategyId.slice(0, 12) + ' · Snapshot ' + snapshotId.slice(0, 12);
+        at('identity').title = strategyId + ' / ' + snapshotId;
+        const weights = MISStrategy.normalizedWeights(saved.dynamic);
+        const indicators = saved.dynamic.flatMap((row, i) => row.enabled ? [CESDynamic.name(row) + ' ' + (row.type === 'legacy' ? '' : row.tf + ' ' + row.p + '/' + row.q + ' ') + weights[i] + '%'] : []);
+        const allocation = ['A', 'B'].map(mode => {
+          const { rules, trailingAllocation } = MISStrategy.rulesFor(mode, state.rules[mode]);
+          return 'CES-' + mode + ' · mua ' + rules.buy.map(leg => leg.pct + '% tại −' + leg.drop + '%').join(', ') +
+            ' · bán ' + rules.sell.map(leg => leg.pct + '% tại +' + leg.gain + '%').join(', ') +
+            ' · trailing ' + trailingAllocation + '% khi giảm ' + rules.trail + '%';
+        });
+        let metrics = 'Chưa có kết quả kiểm thử cho bản đang soạn.';
+        if (candidate) {
+          const scores = ['ROI', 'CAGR', 'MDD', 'MAE'].map(metric =>
+            metric + ' ' + format(candidate[metric.toLowerCase()]) + '%').join(' · ');
+          const period = Array.isArray(candidate.inSample) && candidate.inSample.length === 2
+            ? candidate.inSample.join('–') : 'Chưa lưu ngày trong mẫu';
+          metrics = 'Trong mẫu · ' + scores + ' · ' + period + ' · Run ' + candidate.runId.slice(0, 8);
+        }
+        at('config-summary').textContent = [...indicators, ...allocation, metrics].join(' | ');
+        at('pin').disabled = false;
+      } catch (error) {
+        if (ticket !== signalRequest || currentSnapshot !== snapshot) return;
+        status('Không thể xác nhận CES: ' + error.message);
+        at('decision').textContent = 'RISK ALERT · Chờ dữ liệu hoặc cấu hình hợp lệ.';
+    }
+  }
+
+  function reset() {
+    at('config-summary').textContent = '';
+    at('candidate').replaceChildren(new Option('Cấu hình đang soạn', ''));
+    currentSnapshot = null;
+    at('pin').disabled = true;
+    at('pin-status').textContent = '';
+    at('identity').textContent = 'Cấu hình và snapshot: chờ dữ liệu';
+    at('identity').removeAttribute('title');
+    zoneIndex = null;
+    zoneBand = null;
+    at('eligibility').textContent = 'Chờ dữ liệu';
+    at('approval').textContent = 'Chiến lược: Chưa có hồ sơ kích hoạt được phê duyệt';
+    at('ema-label').textContent = 'Khoảng cách ' + asset + ' / EMA200W';
+    for (const field of ['dd', 'ema']) at(field).textContent = '—';
+    for (const field of ['gate-dd', 'gate-ema', 'gate-score']) at(field).textContent = 'Chờ dữ liệu';
+    at('cycle').textContent = 'Chờ dữ liệu';
+    at('price').textContent = 'Chưa có dữ liệu';
+    at('price-time').textContent = '—';
+    at('score').textContent = '— / 100';
+    at('gap').textContent = 'Còn thiếu điểm: —';
+    at('asof').textContent = 'As-of: — · Nến xác nhận: —';
+    at('zone').textContent = 'Chưa có drawdown của tài sản.';
+    document.querySelectorAll('.overview-zones li').forEach(item => item.removeAttribute('aria-current'));
+    at('decision').textContent = 'WAIT · Chờ dữ liệu đã xác nhận.';
+    dailyBars = [];
+    volumeByTime = new Map();
+    observations = new Map();
+    updateChart();
+  }
+
+  function select(coin) {
+    if (asset === coin) { draw(); return; }
+    asset = coin;
+    reset();
+    refresh();
+  }
+
+  at('candidate').addEventListener('change', () => {
+    localStorage.setItem(selectionKey(asset), at('candidate').value);
+    if (currentSnapshot) recalculate(currentSnapshot);
+  });
+  window.addEventListener('mis-strategy-change', event => {
+    if (event.detail.asset === asset && currentSnapshot) recalculate(currentSnapshot);
+  });
+  const chartInspector = MISOverviewInteraction.create({
+    canvases: { price: at('chart'), mfi: at('mfi-chart'), rsi: at('rsi-chart') },
+    output: at('chart-point'),
+    redraw: draw,
+  });
+  const live = MISOverviewLive.create(onLive);
+  const resize = new ResizeObserver(draw);
+  for (const id of ['chart', 'mfi-chart', 'rsi-chart']) resize.observe(at(id));
+  at('chart-frame').addEventListener('change', () => {
+    updateChart();
+    syncLive();
+  });
+  window.addEventListener('mis-indicator-settings', updateChart);
+  at('refresh').addEventListener('click', () => {
+    refresh();
+    live.refresh();
+  });
+  document.addEventListener('visibilitychange', syncLive);
+  window.addEventListener('online', syncLive);
+  window.addEventListener('offline', syncLive);
+  window.addEventListener('pagehide', () => { live.stop(); clearInterval(fearTimer); fearTimer = null; });
+  window.addEventListener('pageshow', syncLive);
+  at('pin').addEventListener('click', async () => {
+    const snapshot = currentSnapshot;
+    if (!snapshot) return;
+    const coin = asset;
+    at('pin').disabled = true;
+    try {
+      await pinnedResearchSnapshot(coin, snapshot);
+      window.dispatchEvent(new Event('mis-snapshot-pinned'));
+      if (snapshot === currentSnapshot) at('pin-status').textContent = 'Đã ghim ' + coin + ' đến ' + date(snapshot.end);
+    } catch {
+      if (snapshot === currentSnapshot) at('pin-status').textContent = 'Không lưu được snapshot.';
+    } finally {
+      if (snapshot === currentSnapshot) at('pin').disabled = false;
+    }
+  });
+  return { select, setActive };
+})();

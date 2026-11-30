@@ -1,0 +1,475 @@
+'use strict';
+
+const screens = {
+  overview: { title: 'Tổng quan', description: 'Thị trường hiện tại, điều kiện vùng mua và tín hiệu theo nến đã đóng.',
+    tools: {} },
+  research: { title: 'Research', description: 'Đối chiếu kết quả lịch sử và các giai đoạn thị trường.',
+    tools: { 'Single Test': 'ces_optimizer.html', 'Auto Research': 'ces_auto.html' } },
+  data: { title: 'Data Hub', description: 'Kiểm tra chất lượng, cập nhật và nhập xuất dữ liệu lịch sử.',
+    tools: { 'Data Hub': 'mis_datahub.html' } },
+};
+const routes = Object.entries(screens).flatMap(([screen, config]) =>
+  Object.entries(config.tools).map(([label, file]) => ({ screen, label, file })));
+const historical = { screen: 'research', label: 'Historical Research', file: 'ces_history.html' };
+const screenId = id => ['indicators', 'backtest'].includes(id) ? 'research' : id;
+const overview = document.querySelector('#workspace-overview');
+const nav = document.querySelector('#workspace-nav');
+const tools = document.querySelector('#workspace-tools');
+const frames = document.querySelector('#workspace-frames');
+const researchFrames = document.querySelector('#workspace-research-frames');
+const configurationPanel = document.querySelector('#workspace-configuration');
+const evidencePanel = document.querySelector('#workspace-research-evidence');
+let singleHandoff;
+const library = document.querySelector('#workspace-library');
+const research = document.querySelector('#workspace-research');
+document.getElementById('workspace-config-export').onclick = () => {
+  const value = MISStrategy.read(asset.value);
+  const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'MIS-' + asset.value + '-strategy.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+const configFile = document.getElementById('workspace-config-import');
+const configStatus = document.getElementById('workspace-config-status');
+let configImportRevision = 0;
+let configImportAsset;
+
+function syncConfigImportAsset() {
+  if (configImportAsset === asset.value) return;
+  configImportAsset = asset.value;
+  configImportRevision++;
+  configFile.value = '';
+  configStatus.textContent = '';
+}
+
+configFile.onchange = async () => {
+  const ticket = ++configImportRevision;
+  const file = configFile.files[0];
+  const coin = asset.value;
+  const current = () => ticket === configImportRevision && coin === asset.value;
+  if (!file) return;
+  configStatus.textContent = '';
+  try {
+    const text = await file.text();
+    if (!current()) return;
+    const value = JSON.parse(text);
+    if (value.mode === 'A' || value.mode === 'B') {
+      const { rules } = MISStrategy.read(coin);
+      MISStrategy.save(coin, { flex: value.flex, rules: { ...rules, [value.mode]: value.rules } });
+    } else {
+      MISStrategy.save(coin, value);
+    }
+    if (current()) configStatus.textContent = 'Đã nhập bản nghiên cứu ' + coin + '.';
+  } catch (error) {
+    if (current()) configStatus.textContent = error.message;
+  } finally {
+    if (current()) configFile.value = '';
+  }
+};
+const historyPanel = document.querySelector('#workspace-history');
+const data = document.querySelector('#workspace-data');
+const asset = document.querySelector('#workspace-asset');
+const views = new Map();
+const chosenTool = new Map();
+let activeScreen = 'overview';
+
+function syncAsset(doc) {
+  const select = doc?.getElementById('coin');
+  if (!select || select.value === asset.value || !Array.from(select.options).some(option => option.value === asset.value)) return;
+  select.value = asset.value;
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function markDisclosure(summary, caption) {
+  summary.parentElement.classList.add('mis-disclosure');
+  summary.setAttribute('aria-label', 'Xem giải thích/chi tiết: ' + caption);
+  const mark = summary.ownerDocument.createElement('span');
+  mark.setAttribute('aria-hidden', 'true');
+  mark.className = 'disclosure-mark';
+  mark.textContent = '*';
+  summary.append(mark);
+}
+
+function renderLibrary() {
+  const get = suffix => document.querySelector('#workspace-' + suffix);
+  const config = get('config');
+  const identity = get('config-id');
+  const table = get('indicator-table').tBodies[0];
+  const gates = get('config-gates');
+  const weight = get('weight');
+  const candidates = get('candidates');
+  table.replaceChildren();
+  gates.replaceChildren();
+  identity.textContent = '';
+  weight.textContent = '';
+  try {
+    const saved = MISStrategy.read(asset.value).flex;
+    const flex = CESAuto.lock(saved);
+    config.textContent = 'Phiên bản ' + flex.version + ' · CES ≥ ' + flex.threshold +
+      ' · Cấu hình nghiên cứu, chưa duyệt kích hoạt.';
+    identity.textContent = 'Đang tính mã cấu hình nghiên cứu…';
+    const tag = Symbol();
+    identity.renderTag = tag;
+    researchHash(flex)
+      .then(digest => {
+        if (identity.renderTag !== tag) return;
+        identity.textContent = 'Mã cấu hình nghiên cứu: ' + digest.slice(0, 12);
+        identity.title = digest;
+      }).catch(() => { if (identity.renderTag === tag) identity.textContent = 'Chưa tạo được mã cấu hình.'; });
+    for (const text of ['Drawdown BTC ≥ ' + flex.btcDrawdown + '%', 'Giá đóng tuần dưới EMA200W']) {
+      const item = document.createElement('li');
+      item.textContent = text;
+      gates.append(item);
+    }
+    const normalized = MISStrategy.normalizedWeights(flex.dynamic);
+    const total = 100;
+    weight.textContent = 'Tổng trọng số đang bật: ' + total + ' · điểm chuẩn hóa trên 100.';
+    const legacyFrame = {weekly:'1W',daily:'1D',ema:'1W',fear:'1D',base:'1W'};
+    for (const [index, row] of flex.dynamic.entries()) {
+      const name = CESDynamic.name(row);
+      const frame = row.tf ?? legacyFrame[row.id] ?? '—';
+      const operators = { le: '≤', ge: '≥', up: 'Cắt lên', down: 'Cắt xuống' };
+      const pair = ['EMA','SMA','RSI/SMA','MACD','BB'].includes(row.type);
+      const single = ['RSI','ADX'].includes(row.type);
+      const periods = row.type === 'MACD' ? [row.p,row.q,row.s]
+        : pair ? [row.p,row.q] : single ? [row.p] : [];
+      const operation = ['RSI','Fear','ADX'].includes(row.type) ? [operators[row.op],row.limit].join(' ')
+        : [operators[row.op], ['up','down'].includes(row.op) ? '· ' + row.window + ' nến' : '',
+          row.type === 'BB' ? (row.band === 'upper' ? '· dải trên' : '· dải dưới') : ''].filter(Boolean).join(' ');
+      const parameters = row.points ? row.points.map(([x,y]) => x + '→' + y).join(', ')
+        : row.weeks ? row.weeks + ' tuần'
+        : [periods.join('/'), operation].filter(Boolean).join(' · ');
+      const item = table.insertRow();
+      for (const [index, value] of [name, frame, parameters || '—', String(row.weight),
+        row.enabled ? row.hard ? 'Bật · bắt buộc' : 'Bật' : 'Tắt'].entries()) {
+        const cell = item.insertCell();
+        cell.dataset.label = ['Chỉ báo','Khung','Tham số','Trọng số','Trạng thái'][index];
+        cell.textContent = value;
+      }
+      const extra = document.createElement('details');
+      const summary = document.createElement('summary');
+      summary.textContent = 'Cách tính và nguồn';
+      const details = document.createElement('dl');
+      const share = normalized[index];
+      const fields = [
+        ['Khung thời gian', frame], ['Thông số thực thi', parameters || 'Chưa có'],
+        ['Trọng số gốc', String(row.weight)],
+        ['Tỷ phần chuẩn hóa', share.toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + '%'],
+        ['Bộ lọc chỉ báo', !row.enabled ? 'Tắt' : !row.hard ? 'Không bắt buộc'
+          : row.hardMax == null ? 'Phải đạt điều kiện' : 'Giá trị ≤ ' + row.hardMax],
+        ['Cách tính điểm', !row.enabled ? 'Không tham gia' : row.points
+          ? 'Nội suy theo các mốc giá trị → điểm và chuẩn hóa theo tổng trọng số'
+          : 'Đạt điều kiện: nhận tỷ phần chuẩn hóa; không đạt: 0 điểm'],
+        ['Dữ liệu tại thời điểm đánh giá', row.enabled ? 'Chưa đối chiếu dữ liệu của snapshot' : 'Không áp dụng'],
+        ['Nguồn và kiểm định', 'Cấu hình nghiên cứu hiện tại · Bằng chứng kiểm định chưa liên kết'],
+      ];
+      for (const [label, value] of fields) {
+        const term = document.createElement('dt');
+        const content = document.createElement('dd');
+        term.textContent = label;
+        content.textContent = value;
+        details.append(term, content);
+      }
+      const raw = document.createElement('details');
+      const rawTitle = document.createElement('summary');
+      rawTitle.textContent = 'JSON kỹ thuật';
+      const json = document.createElement('pre');
+      json.textContent = JSON.stringify(row, null, 2);
+      raw.append(rawTitle, json);
+      extra.append(summary, details, raw);
+      markDisclosure(summary, name);
+      item.cells[2].append(extra);
+    }
+  } catch (error) {
+    config.textContent = 'Không đọc được cấu hình: ' + error.message;
+  }
+  candidates.replaceChildren(...['RA01','RA02','RA03','SMA01'].map(id => {
+    const candidate = CESLibrary[id];
+    const item = document.createElement('li');
+    const detail = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = id + ' · v' + candidate.flex.version + ' · ' + candidate.coin + ' CES-' + candidate.mode;
+    const description = document.createElement('p');
+    description.textContent = 'Đối chứng nghiên cứu · CES ≥ ' + candidate.flex.threshold +
+      ' · BTC giảm ≥ ' + candidate.flex.btcDrawdown + '% · Chưa duyệt kích hoạt.';
+    const evidence = document.createElement('p');
+    evidence.textContent = 'Bằng chứng Research của ứng viên: chưa liên kết.';
+    detail.append(summary, description, evidence);
+    markDisclosure(summary, id);
+    item.append(detail);
+    return item;
+  }));
+}
+
+function openScreen(id, file) {
+  id = screenId(id);
+  if (!Object.hasOwn(screens, id)) id = 'overview';
+  if (file && id !== 'overview') chosenTool.set(id, file);
+  if (activeScreen !== id || location.hash !== '#' + id) {
+    history.pushState(null, '', '#' + id);
+  }
+  render(id);
+}
+
+function collapse(doc, title, nodes, anchor = nodes[0]) {
+  const targets = nodes.filter(Boolean);
+  if (!targets.length || !anchor) return;
+  const details = doc.createElement('details');
+  const heading = doc.createElement('summary');
+  heading.textContent = title;
+  details.append(heading);
+  markDisclosure(heading, title);
+  anchor.before(details);
+  details.append(...targets);
+}
+
+function refineTool(doc, file) {
+  const get = id => doc.getElementById(id);
+  if (file === 'ces_auto.html') {
+    const result = get('results').closest('section');
+    const setup = get('run').closest('section');
+    collapse(doc, 'Phương pháp và kiểm toán', [result.querySelector('small'), get('researchAudit')], get('results'));
+    const thresholdFields = ['capital','library','import','split']
+      .map(id => get(id)?.closest('label'));
+    const indicators = doc.querySelector('[data-type]')?.closest('.grid');
+    collapse(doc, 'Nguồn cấu hình và dữ liệu', [...thresholdFields, get('importStatus')], get('run'));
+    if (indicators) indicators.closest('details').open = true;
+    result.querySelector('h3').textContent = 'Top 20 qua bộ lọc rủi ro';
+    result.querySelector('small').textContent = 'Xếp hạng theo mục tiêu trong mẫu; chỉ hiện ứng viên đạt giới hạn ngoài mẫu.';
+    doc.querySelector('h2').hidden = true;
+    doc.querySelector('h3').textContent = 'Không gian tìm kiếm';
+    get('run').textContent = 'Chạy Auto Research';
+  }
+  if (file === 'ces_optimizer.html') {
+    doc.querySelector('h2').hidden = true;
+    get('run').textContent = 'Chạy một cấu hình';
+    get('threshold').closest('section').append(Object.assign(doc.createElement('small'), {
+      textContent: 'Để đối chiếu với Auto Research, lần chạy áp dụng khóa BTC giảm tối thiểu 40% và đóng tuần dưới EMA200.',
+    }));
+  }
+  if (file === 'ces_history.html') {
+    collapse(doc, 'Phương pháp kiểm chứng', [get('run').closest('section').querySelector('h3 + p')]);
+  }
+  if (file === 'mis_datahub.html') {
+    const inventory = get('inventory');
+    const sources = inventory.closest('section');
+    collapse(doc, 'Phương pháp dữ liệu và định dạng nhập', [...sources.querySelectorAll(':scope > p')]);
+    let currentQuery = 0;
+    async function syncSummary() {
+      const query = ++currentQuery;
+      const key = get('source').value;
+      const hub = doc.defaultView.MISDataHub;
+      if (!hub) return;
+      const set = (name, value) => { document.querySelector('#data-' + name).textContent = value; };
+      set('source', hub.sources[key] ?? key);
+      for (const [name, text] of Object.entries({range:'Chưa có dữ liệu',last:'Chưa có dữ liệu',quality:'Chưa kiểm toán',warmup:'Chưa kiểm tra'})) set(name,text);
+      try {
+        const snapshot = await hub.store(key);
+        if (query !== currentQuery || !snapshot?.bars?.length) return;
+        const bars = snapshot.bars;
+        const iso = t => new Date(t).toISOString().slice(0, 10);
+        set('range', iso(bars[0].t) + ' → ' + iso(bars.at(-1).t) + ' · ' + bars.length + ' nến');
+        set('last', iso(bars.at(-1).t));
+        const auditResult = snapshot.audit;
+        if (auditResult) set('quality', auditResult.gaps.length + ' khoảng trống · ' + auditResult.bad.length + ' nến lỗi');
+        const weeks = MISCES.aggregate(bars,'week').filter(week => week.n===7).length;
+        set('warmup', weeks + ' tuần đầy đủ / 200');
+      } catch {
+        if (query === currentQuery) set('quality', 'Chưa đọc được dữ liệu nguồn.');
+      }
+    }
+    get('source').addEventListener('change', syncSummary);
+    const update = new MutationObserver(syncSummary);
+    update.observe(inventory,{childList:true,subtree:true});
+    syncSummary();
+  }
+}
+
+function frameFor(route, container = frames) {
+  if (views.has(route.file)) return views.get(route.file);
+  const frame = document.createElement('iframe');
+  frame.title = route.label;
+  frame.addEventListener('load', () => {
+    const doc = frame.contentDocument;
+    if (!doc) return;
+    const embedStyle = doc.createElement('style');
+    embedStyle.textContent = 'html,body { overflow-y:hidden !important; min-height:0 !important; }' +
+      'nav, body > header, [hidden] { display:none !important; }' +
+      'body {background:#edf3f5 !important;font-family:system-ui,sans-serif !important}' +
+      'section, article {border-radius:12px !important;max-width:100%}' +
+      'details>summary {cursor:pointer;font-weight:650;padding:8px}' +
+      'pre {white-space:pre-wrap;overflow-wrap:anywhere}' +
+      'label,input,select,button {max-width:100%}' +
+      '.mis-disclosure>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;list-style:none}' +
+      '.mis-disclosure>summary::-webkit-details-marker{display:none}.disclosure-mark{font-weight:750;font-size:1.2rem}' +
+      '.mis-disclosure>summary:focus-visible{outline:3px solid #176450;outline-offset:2px}';
+    if (route.file === 'ces_optimizer.html') {
+      const editors = '#indDialog[open], #rulesDialog[open]';
+      embedStyle.textContent += '@media(max-width:600px){:is(' + editors + '){' +
+        'position:fixed;inset:var(--editor-center,50%) 0 auto;margin:0 auto;transform:translateY(-50%);' +
+        'max-height:var(--editor-height,85vh)!important;overflow-y:auto}}';
+      const fitEditors = () => {
+        if (frame.hidden || frame.clientWidth > 600 || !doc.querySelector(editors)) return;
+        const bounds = frame.getBoundingClientRect();
+        const viewport = window.visualViewport;
+        const viewportTop = viewport?.offsetTop ?? 0;
+        const top = Math.max(0, viewportTop - bounds.top);
+        const bottom = Math.min(frame.clientHeight, viewportTop + (viewport?.height ?? innerHeight) - bounds.top);
+        if (bottom <= top + 24) return;
+        doc.documentElement.style.setProperty('--editor-center', (top + bottom) / 2 + 'px');
+        doc.documentElement.style.setProperty('--editor-height', (bottom - top - 24) + 'px');
+      };
+      const listeners = new AbortController();
+      const options = { signal: listeners.signal, passive: true };
+      window.addEventListener('scroll', fitEditors, options);
+      window.addEventListener('resize', fitEditors, options);
+      window.visualViewport?.addEventListener('scroll', fitEditors, options);
+      window.visualViewport?.addEventListener('resize', fitEditors, options);
+      doc.addEventListener('click', fitEditors, options);
+      frame.addEventListener('load', () => listeners.abort(), { once: true });
+    }
+    doc.head.append(embedStyle);
+    const coinControl = doc.getElementById('coin');
+    const coinLabel = coinControl?.closest('label') ?? coinControl?.closest('.coin-picker') ?? coinControl;
+    if (coinLabel) coinLabel.hidden = true;
+    for (const link of doc.querySelectorAll('a[href]')) {
+      const url = new URL(link.href);
+      const file = url.pathname.split('/').at(-1);
+      if (url.origin === location.origin && ['index.html','ces_monitor.html', ...routes.map(item => item.file)].includes(file)) {
+        link.hidden = true;
+      }
+    }
+    refineTool(doc, route.file);
+    const resize = () => {
+      if (!doc.body || frame.hidden || !frame.getClientRects().length) return;
+      const body = doc.body;
+      const bounds = body.getBoundingClientRect();
+      const margin = parseFloat(doc.defaultView.getComputedStyle(body).marginBottom) || 0;
+      const height = Math.ceil(Math.max(bounds.bottom, bounds.top + body.scrollHeight) + margin);
+      if (height && frame.height !== String(height)) frame.height = height;
+    };
+    const observer = new ResizeObserver(resize);
+    observer.observe(doc.body);
+    doc.addEventListener('toggle', resize, true);
+    frame.addEventListener('load', () => {
+      observer.disconnect();
+      frame.removeEventListener('workspace-visible', resize);
+    }, { once: true });
+    resize();
+    frame.addEventListener('workspace-visible', resize);
+    doc.addEventListener('click', event => {
+      const link = event.target.closest('a[href]');
+      if (!link || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const url = new URL(link.href);
+      if (url.origin !== location.origin) return;
+      const file = url.pathname.split('/').at(-1);
+      const next = [...routes, historical].find(item => item.file === file);
+      if (next === historical) { event.preventDefault(); historyPanel.open = true; openScreen('research'); return; }
+      if (file === 'ces_monitor.html') { event.preventDefault(); openScreen('overview'); return; }
+      if (next || file === 'index.html') {
+        event.preventDefault();
+        openScreen(next?.screen ?? 'overview', next?.file);
+      }
+    });
+    doc.addEventListener('change', event => {
+      if (event.target.id === 'coin' && Array.from(asset.options).some(option => option.value === event.target.value)) {
+        asset.value = event.target.value;
+        syncConfigImportAsset();
+      }
+    });
+    syncAsset(doc);
+    if (route.file === 'ces_optimizer.html') deliverSingleHandoff(frame);
+  });
+  frame.src = route.file;
+  views.set(route.file, frame);
+  container.append(frame);
+  return frame;
+}
+
+function deliverSingleHandoff(frame) {
+  if (!singleHandoff || !frame.contentWindow.MISSingleTest) return;
+  frame.contentWindow.MISSingleTest.open(singleHandoff);
+  singleHandoff = null;
+}
+
+window.MISResearchNavigation = {
+  openSingle(candidate) {
+    singleHandoff = structuredClone(candidate);
+    asset.value = candidate.coin;
+    openScreen('research', 'ces_optimizer.html');
+  },
+};
+
+function render(requested) {
+  syncConfigImportAsset();
+  requested = screenId(requested);
+  activeScreen = Object.hasOwn(screens, requested) ? requested : 'overview';
+  const screen = screens[activeScreen];
+  const available = routes.filter(route => route.screen === activeScreen);
+  const selected = available.find(route => route.file === chosenTool.get(activeScreen)) ?? available[0];
+  document.querySelector('#workspace-title').textContent = screen.title + (activeScreen === 'overview' ? ' ' + asset.value : '');
+  document.querySelector('#workspace-description').textContent = screen.description;
+  for (const link of nav.querySelectorAll('a')) {
+    if (link.hash === '#' + activeScreen) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  overview.hidden = activeScreen !== 'overview';
+  if (!overview.hidden) MISOverview.select(asset.value);
+  MISOverview.setActive(!overview.hidden);
+  const researching = activeScreen === 'research';
+  configurationPanel.hidden = !researching;
+  evidencePanel.hidden = !researching;
+  library.hidden = !researching;
+  research.hidden = activeScreen !== 'research';
+  data.hidden = activeScreen !== 'data';
+  document.querySelector('#data-asset').textContent = asset.value;
+  if (!library.hidden) renderLibrary();
+  tools.replaceChildren(...(activeScreen === 'research' ? available : []).map(route => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = route.label;
+    button.setAttribute('aria-pressed', String(route === selected));
+    button.onclick = () => openScreen(activeScreen, route.file);
+    return button;
+  }));
+  const frame = selected ? frameFor(selected, researching ? researchFrames : frames) : null;
+  const historyFrame = activeScreen === 'research' && evidencePanel.open && historyPanel.open ? frameFor(historical, historyPanel) : null;
+  for (const view of views.values()) view.hidden = view !== frame && view !== historyFrame;
+  if (historyFrame) {
+    syncAsset(historyFrame.contentDocument);
+    historyFrame.dispatchEvent(new Event('workspace-visible'));
+  }
+  if (frame) {
+    syncAsset(frame.contentDocument);
+    frame.dispatchEvent(new Event('workspace-visible'));
+    if (selected.file === 'ces_optimizer.html') deliverSingleHandoff(frame);
+  }
+}
+
+asset.addEventListener('change', () => {
+  render(activeScreen);
+  for (const frame of views.values()) if (!frame.hidden) syncAsset(frame.contentDocument);
+});
+window.addEventListener('mis-strategy-change', event => {
+  if (event.detail.asset !== asset.value) return;
+  if (!library.hidden) renderLibrary();
+  if (event.detail.source !== 'ranking') {
+    views.get('ces_optimizer.html')?.contentWindow.dispatchEvent(new Event('mis-strategy-change'));
+  }
+});
+document.querySelectorAll('[data-research-panel]').forEach(link => link.addEventListener('click', () => {
+  document.getElementById(link.dataset.researchPanel).open = true;
+}));
+evidencePanel.addEventListener('toggle', () => { if (activeScreen === 'research') render('research'); });
+historyPanel.addEventListener('toggle', () => { if (activeScreen === 'research') render('research'); });
+window.addEventListener('hashchange', () => render(location.hash.slice(1)));
+window.addEventListener('popstate', () => render(location.hash.slice(1)));
+for (const summary of document.querySelectorAll('details[data-explanation] > summary')) {
+  markDisclosure(summary, summary.textContent);
+}
+const linkedAsset = new URLSearchParams(location.search).get('asset')?.trim().toUpperCase();
+if (Array.from(asset.options).some(option => option.value === linkedAsset)) asset.value = linkedAsset;
+render(location.hash.slice(1));
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(console.error);

@@ -1,5 +1,7 @@
 name: MIS smoke tests
 on:
+  push:
+    branches: [develop/v1.8.1, develop/v1.7.0, develop/v1.7.0-warmup-audit, develop/v1.7.0-engine-integration, develop/v1.7.0-workspace]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -9,9 +11,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - run: node --version
       - run: |
           for f in *.js; do node --check "$f" || exit 1; done
           node tests/report-sync.test.cjs
 
           node tests/datahub.test.cjs
+          node tests/engine-parity.test.cjs
+          node --test tests/integrated-ces.test.cjs tests/mis_strategy.test.cjs
+          node --test tests/mis_indicators.test.cjs tests/mis_overview_chart_data.test.cjs tests/mis_overview_live_data.test.cjs tests/mis_overview_live.test.cjs
+          git worktree add --detach /tmp/mis-v170-baseline e049ee1efc068f1a56b3f916990ed27cf8218d64
+          node tests/v180-engine-regression.cjs /tmp/mis-v170-baseline
