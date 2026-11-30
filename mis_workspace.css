@@ -249,3 +249,6 @@ iframe{min-height:0;vertical-align:top}
 #workspace-overview .overview-rules :is(th,td){padding:5px 8px}
 .overview-action-grid>.overview-card{padding-top:12px}
 .overview-ranked #overview-archived tr{border-top:2px solid #8bc3a4}
+@media(min-width:1320px){
+  .overview-action-grid{margin-inline:max(-31px,calc((1320px - 100vw) / 2));margin-top:-10px}
+}
