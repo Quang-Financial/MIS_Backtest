@@ -174,3 +174,7 @@ iframe{min-height:0;vertical-align:top}
 .overview-observation #overview-refresh{margin-top:8px;min-height:44px}
 @media(max-width:1050px){.overview-action-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:410px){.overview-rules{grid-template-columns:minmax(0,1fr)}}
+#workspace-overview .overview-rules table,#workspace-overview .overview-ranked{min-width:0;table-layout:fixed}
+.overview-rules th:first-child,.overview-rules th:nth-child(2){width:22%}
+.overview-ranked th:first-child{width:44%}
+.overview-ranked button{width:100%;overflow-wrap:anywhere}

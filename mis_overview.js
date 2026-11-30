@@ -410,7 +410,7 @@ const MISOverview = (() => {
     const weights = MISStrategy.normalizedWeights(state.flex.dynamic);
     const legacyFrames = { weekly: '1W', daily: '1D', fear: '1D', ema: '1W', base: '1W' };
     at('weights').replaceChildren(...state.flex.dynamic.flatMap((row, i) => row.enabled
-      ? [element('li', CESDynamic.name(row) + ' · ' + (row.type === 'legacy' ? legacyFrames[row.id] : row.tf) + ' · ' + metric(weights[i]))] : []));
+      ? [element('li', CESDynamic.name(row) + ' · ' + (row.type === 'legacy' ? legacyFrames[row.id] + ' · ' : '') + metric(weights[i]))] : []));
     at('weight-total').textContent = 'Tổng trọng số: ' + metric(weights.reduce((sum, weight) => sum + weight, 0));
     at('rules').replaceChildren();
     at('rules').hidden = !candidate;
