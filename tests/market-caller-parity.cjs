@@ -216,10 +216,10 @@ async function btcSprint(browser, viewport) {
     await nav.getByText('Data Hub', { exact: true }).click();
     await page.waitForFunction(() => document.querySelector('#data-pinned').title.length === 64);
     assert.equal(await page.locator('#data-pinned').getAttribute('title'), provenance.snapshotId);
-    await nav.getByText('Bộ chỉ báo', { exact: true }).click();
+    await nav.getByText('Research', { exact: true }).click();
     await page.waitForFunction(() => document.querySelector('#workspace-config-id').title.length === 64);
     assert.equal(await page.locator('#workspace-config-id').getAttribute('title'), provenance.effectiveStrategyId);
-    await nav.getByText('Research', { exact: true }).click();
+    await page.locator('#workspace-research-evidence > summary').click();
     await page.locator('#research-run').click();
     await page.getByText(/Đã tạo hồ sơ nghiên cứu BTC/).waitFor();
     assert.equal(await page.locator('#research-context').getAttribute('title'), identity);
@@ -241,7 +241,7 @@ async function btcSprint(browser, viewport) {
     assert.ok(rows.some(text => text.includes('Năm 2024')));
     assert.ok(rows.some(text => text.includes('Phí/trượt ×2')));
     assert.ok(rows.some(text => text.includes('Không giao dịch')));
-    await nav.getByText('Tổng quan', { exact: true }).click();
+    await nav.getByText('Overview', { exact: true }).click();
     const refresh = page.locator('#overview-refresh');
     await page.waitForFunction(() => !document.querySelector('#overview-refresh').disabled);
     await refresh.evaluate((button, staleTime) => {

@@ -59,7 +59,7 @@
     const revision = researchRevision;
     try {
       const preset = get('research-config').value;
-      const flex = CESAuto.lock(preset ? CESLibrary[preset].flex : CESShared.load());
+      const flex = CESAuto.lock(preset ? CESLibrary[preset].flex : MISStrategy.read(coin).flex);
       const options = { ...costs('research-'), capital: 10000 };
       const snapshot = await pinned(coin);
       const configId = await researchHash(flex);

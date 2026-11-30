@@ -1,0 +1,71 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+
+function setup() {
+  const storage = {
+    getItem(key) { return Object.hasOwn(this, key) ? this[key] : null; },
+    setItem(key, value) { this[key] = String(value); },
+  };
+  const ctx = vm.createContext({ localStorage: storage, structuredClone, crypto, CustomEvent,
+    dispatchEvent() {} });
+  vm.runInContext('window = globalThis; window.parent = window;', ctx);
+  for (const name of ['ces_engine', 'ces_config', 'ces_dynamic', 'ces_shared', 'ces_auto_core', 'mis_strategy']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', name + '.js'), 'utf8'), ctx);
+  }
+  return { storage, strategy: ctx.MISStrategy };
+}
+
+test('migration retains legacy scoring and deterministic enabled weights', () => {
+  const { storage, strategy } = setup();
+  const original = strategy.read('BTC');
+  assert.equal(original.flex.dynamic[0].type, 'legacy');
+  assert.ok(original.flex.dynamic[0].points.length > 1);
+  const rows = original.flex.dynamic.slice(0, 3).map(row => ({ ...row, enabled: true, weight: 10 }));
+  assert.deepEqual(Array.from(strategy.normalizedWeights(rows)), [33.34, 33.33, 33.33]);
+  rows[1].enabled = false;
+  assert.deepEqual(Array.from(strategy.normalizedWeights(rows)), [50, 0, 50]);
+  assert.equal(rows[1].weight, 10);
+  assert.throws(() => strategy.normalizedWeights(rows.map(row => ({ ...row, enabled: false }))));
+  const saved = strategy.save('BTC', original);
+  assert.equal(strategy.read('BTC').revision, saved.revision);
+  assert.equal(strategy.read('ETH').revision, undefined);
+  assert.equal(storage.getItem('mis-ces-dynamic-v150'), null);
+});
+
+test('buy residual and trailing allocation preserve engine rules', () => {
+  const { strategy } = setup();
+  const { rules, trailingAllocation } = strategy.rulesFor('B', {
+    buy: [{ drop: 0, pct: 15 }, { drop: 10, pct: 25 }, { drop: 20, pct: 4 }],
+    sell: [{ gain: 50, pct: 15 }, { gain: 100, pct: 25 }],
+    trail: 12,
+  });
+  assert.equal(rules.buy[2].pct, 60);
+  assert.equal(trailingAllocation, 60);
+  assert.equal(rules.trail, 12);
+  rules.sell[0].pct = 95;
+  assert.throws(() => strategy.rulesFor('B', rules));
+});
+
+test('ranking is risk-filtered, capped, immutable and scoped to asset and run', () => {
+  const { strategy } = setup();
+  const { flex, rules } = strategy.read('BTC');
+  const row = index => ({ roi: 50 - index, cagr: 5, mdd: -10, mae: -5, flex, rules: rules.A,
+    status: 'pass', oosStatus: 'Đạt giới hạn', trades: [{ date: '2020-01-01', action: 'BUY', price: 3, qty: index }] });
+  const results = [row(0), row(1), ...Array.from({ length: 25 }, (_, i) => row(i + 2))];
+  results[0].status = 'MAE';
+  results[1].oosStatus = 'Không đạt';
+  const report = { coin: 'BTC', mode: 'A', results, provenance: { runId: 'run-1', snapshotId: 's' } };
+  strategy.record(report);
+  const candidates = strategy.candidates('BTC');
+  assert.equal(candidates.length, 20);
+  assert.equal(candidates[0].roi, 48);
+  report.results[2].roi = 999;
+  strategy.record(report);
+  assert.equal(strategy.candidates('BTC')[0].roi, 48);
+  assert.equal(strategy.candidates('ETH').length, 0);
+  strategy.record({ ...report, provenance: { ...report.provenance, runId: 'run-2' }, partial: true });
+  assert.equal(strategy.candidates('BTC').length, 20);
+});

@@ -4,8 +4,10 @@
 .masthead{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:22px 0}
 .brand{font-weight:750;font-size:clamp(1rem,3vw,1.45rem)}.brand span,.version{color:#abd8cb}.version{font-size:.84rem;margin-top:3px}
 .asset{display:flex;align-items:center;gap:8px;font-size:.9rem;white-space:nowrap}.asset select{font:inherit;border:1px solid #abc3ce;border-radius:8px;padding:7px;background:#fff;color:#142d3b}
-nav{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
 nav a{color:#d9e8ec;padding:12px 4px;text-align:center;text-decoration:none;font-size:clamp(.75rem,2.7vw,1rem);border-radius:9px 9px 0 0}
+#workspace-configuration, #workspace-research-evidence { margin: 12px 0; }
+#workspace-configuration > summary, #workspace-research-evidence > summary { padding: 12px; cursor: pointer; }
 #workspace-nav a{display:grid;place-items:center;min-height:44px}
 nav a[aria-current=page]{background:#edf3f5;color:#174c40;font-weight:750}
 main{max-width:1320px;margin:auto;padding:20px}

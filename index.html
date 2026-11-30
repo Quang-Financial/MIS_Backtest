@@ -12,6 +12,7 @@
   <script defer src="./ces_config.js"></script>
   <script defer src="./ces_dynamic.js"></script>
   <script defer src="./ces_shared.js"></script>
+  <script defer src="./mis_strategy.js"></script>
   <script defer src="./ces_auto_core.js"></script>
   <script defer src="./ces_library.js"></script>
   <script defer src="./ces_optimizer_data.js"></script>
@@ -30,15 +31,15 @@
 <body>
   <header class="header">
     <div class="masthead">
-      <div><div class="brand">MIS <span> / </span> My Investment System</div><div class="version">V1.8.0 · CES Spot · Bản kiểm thử</div></div>
+      <div><div class="brand">MIS <span> / </span> My Investment System</div><div class="version">V1.8.1 · CES Spot · Bản kiểm thử</div></div>
       <label class="asset">Tài sản <select id="workspace-asset" aria-label="Tài sản">
         <option>BTC</option><option>ETH</option><option>BNB</option><option>SOL</option>
         <option>LINK</option><option>AVAX</option><option>SUI</option><option>OKB</option>
       </select></label>
     </div>
     <nav aria-label="Điều hướng chính" id="workspace-nav">
-      <a href="#overview">Tổng quan</a><a href="#indicators">Bộ chỉ báo</a>
-      <a href="#research">Research</a><a href="#backtest">Backtest</a><a href="#data">Data Hub</a>
+      <a href="#overview">Overview</a>
+      <a href="#research">Research</a><a href="#data">Data Hub</a>
     </nav>
   </header>
   <main>
@@ -46,10 +47,16 @@
       <div><h1 id="workspace-title"></h1><p id="workspace-description"></p></div>
       <div id="workspace-tools" aria-label="Công cụ của màn hình"></div>
     </div>
+    <div id="workspace-research-frames"></div>
+    <details id="workspace-configuration" hidden>
+      <summary>Cấu hình dùng chung và nhập/xuất JSON</summary>
     <section id="workspace-library" aria-label="Thư viện cấu hình" hidden>
       <h2>Cấu hình nghiên cứu</h2>
       <p id="workspace-config"></p>
       <p id="workspace-config-id"></p>
+      <button id="workspace-config-export" type="button">Xuất cấu hình JSON</button>
+      <label>Nhập cấu hình JSON <input id="workspace-config-import" type="file" accept=".json,application/json"></label>
+      <p id="workspace-config-status" role="status"></p>
       <h3>Bộ lọc bắt buộc</h3>
       <ul id="workspace-config-gates"></ul>
       <h3>Chỉ báo có trọng số</h3>
@@ -61,6 +68,7 @@
       <h3>Ứng viên đối chứng</h3>
       <ul id="workspace-candidates"></ul>
     </section>
+    </details>
     <section id="workspace-overview" aria-label="Theo dõi thị trường">
       <div class="overview-action-grid">
         <section class="overview-card overview-action" aria-labelledby="decision-title">
@@ -94,6 +102,8 @@
       </div>
       <details data-explanation>
         <summary>Nhận diện cấu hình và snapshot</summary>
+        <label> Cấu hình quan sát <select id="overview-candidate"><option value="">Cấu hình đang soạn</option></select></label>
+        <p id="overview-config-summary"></p>
         <p id="overview-identity">Cấu hình và snapshot: chờ dữ liệu</p>
       </details>
       <div class="overview-metrics" aria-label="Chỉ số thị trường">
@@ -203,10 +213,12 @@
         </div>
       </div>
       <nav class="overview-evidence" aria-label="Bằng chứng">
-        <a href="#indicators">Cấu hình chiến lược</a><a href="#research">Bằng chứng vùng mua</a>
-        <a href="#backtest">Kết quả kiểm định</a><a href="#data">Nguồn và chất lượng dữ liệu</a>
+        <a href="#research" data-research-panel="workspace-configuration">Cấu hình chiến lược</a><a href="#research" data-research-panel="workspace-research-evidence">Bằng chứng vùng mua</a>
+        <a href="#research">Kết quả kiểm định</a><a href="#data">Nguồn và chất lượng dữ liệu</a>
       </nav>
     </section>
+    <details id="workspace-research-evidence" hidden>
+      <summary>Nghiên cứu lịch sử và mô phỏng</summary>
     <section id="workspace-research" class="overview-card" hidden>
       <h2>Bằng chứng vùng mua</h2>
       <p>Nghiên cứu vùng giả thuyết từ snapshot đã ghim tại Tổng quan.</p>
@@ -298,6 +310,7 @@
         </details>
       </section>
     </section>
+    </details>
     <section id="workspace-data" class="overview-card" hidden>
       <h2>Độ phủ và chất lượng dữ liệu</h2>
       <dl class="workspace-summary">

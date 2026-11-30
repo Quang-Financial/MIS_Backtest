@@ -187,11 +187,11 @@ async function run(page, mobile) {
   await selectNewest(page, '#overview-chart', mobile);
   await assertPoint(page, { start: starts.D + dayMs, close: 60490 });
   const count = source.subscriptions.length;
-  await page.getByRole('navigation').getByText('Bộ chỉ báo', { exact: true }).click();
+  await page.getByRole('navigation').getByText('Research', { exact: true }).click();
   await eventually(() => live.closed, 'Subscription stayed open outside Overview');
   await status(page, 'inactive');
   assert.equal(source.subscriptions.length, count);
-  await page.getByRole('navigation').getByText('Tổng quan', { exact: true }).click();
+  await page.getByRole('navigation').getByText('Overview', { exact: true }).click();
   await eventually(() => source.subscriptions.length > count, 'Overview did not reopen its subscription');
   assert.deepEqual(errors, []);
 }

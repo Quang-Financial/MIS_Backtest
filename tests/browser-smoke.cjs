@@ -40,7 +40,7 @@ async function disclosure(page, control, screen, device) {
     assert.equal(await page.locator('body').count(),1);
     if(file==='index.html'){
      const links=page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('link');
-     assert.deepEqual(await links.allTextContents(),['Tổng quan','Bộ chỉ báo','Research','Backtest','Data Hub']);
+     assert.deepEqual(await links.allTextContents(),['Overview','Research','Data Hub']);
      assert.equal(await page.locator('iframe:visible').count(),0);
      assert.equal(await page.locator('#workspace-tools button').count(),0);
      assert.ok(await page.locator('#workspace-asset').isVisible());
@@ -56,7 +56,7 @@ async function disclosure(page, control, screen, device) {
      assert.equal(await page.locator('.overview-zones li').count(),7);
      assert.equal(await page.locator('.overview-frames article').count(),3);
      assert.equal(await page.locator('#overview-gates li').count(),3);
-     assert.deepEqual(await page.locator('.overview-evidence a').evaluateAll(links=>links.map(link=>link.hash)),['#indicators','#research','#backtest','#data']);
+     assert.deepEqual(await page.locator('.overview-evidence a').evaluateAll(links=>links.map(link=>link.hash)),['#research','#research','#research','#data']);
      const columns=await page.locator('.overview-action-grid > section').evaluateAll(cols=>cols.map(col=>({x:col.offsetLeft,y:col.offsetTop})));
      assert.ok(viewport.width>720?columns[1].x>columns[0].x:columns[1].y>columns[0].y);
      await page.waitForFunction(()=>document.querySelector('#overview-decision').textContent.startsWith('RISK ALERT'));
@@ -149,6 +149,31 @@ async function disclosure(page, control, screen, device) {
       const provenance=await parityPage.evaluate(()=>report.provenance);
       assert.equal(provenance.effectiveStrategyId+' / '+provenance.snapshotId,liveIdentity);
       assert.equal(provenance.inputMode,'pinned');
+      await page.locator('#workspace-nav a[href="#research"]').click();
+      const single = page.frameLocator('iframe[title="Single Test"]');
+      await single.locator('#usePinned').check();
+      const windowConfig = await parityPage.evaluate(() => ({ from: report.from, to: report.to,
+        capital: report.capital, fee: report.fee, slippage: report.slippage }));
+      await single.locator('#from').fill(windowConfig.from);
+      await single.locator('#to').fill(windowConfig.to);
+      await single.locator('#run').click();
+      await single.getByText('Hoàn tất 1 lần test.', { exact: true }).waitFor();
+      const singleResult = await single.locator('body').evaluate(() => last);
+      await single.getByRole('img', { name: /Đường vốn/ }).waitFor();
+      assert.equal(singleResult.snapshotId, provenance.snapshotId);
+      assert.deepEqual(singleResult.flex, provenance.base);
+      const automatic = await parityPage.evaluate(async () => {
+        const { coin, mode, from, to, capital, fee, slippage, rules, provenance } = report;
+        const first = Date.parse(from);
+        const last = Date.parse(to);
+        const { a, b, fear } = await restorePinnedResearch(coin, last);
+        return CESAuto.evaluate(a, b, fear, a.filter(bar => bar.t >= first && bar.t <= last),
+          { flex: provenance.base, threshold: provenance.base.threshold, capital, fee, slippage, rules }, mode);
+      });
+      for (const metric of ['roi', 'cagr', 'mdd', 'mae', 'final', 'buyCount']) {
+        assert.equal(singleResult[metric], automatic[metric], metric);
+      }
+      await page.locator('#workspace-nav a[href="#overview"]').click();
       assert.equal(provenance.originalBase.btcDrawdown,0);
       assert.equal(provenance.base.btcDrawdown,40);
       const signal=await parityPage.evaluate(()=>globalThis.firstAutoSignal);
@@ -234,6 +259,7 @@ async function disclosure(page, control, screen, device) {
       localStorage.setItem('mis-ces-dynamic-v150',JSON.stringify(rows));
      },fixtureTypes);
      await page.reload();
+     await page.locator('#workspace-configuration > summary').click();
      await page.waitForFunction(()=>document.querySelectorAll('#workspace-indicator-table tbody tr').length===8);
      const rows=await page.locator('#workspace-indicator-table tbody tr').all();
      await disclosure(page,rows[0].locator('.mis-disclosure > summary'),'indicators',name);
@@ -247,7 +273,7 @@ async function disclosure(page, control, screen, device) {
       await toggle.click();
       assert.match(await row.locator('details dl').textContent(),/Tỷ phần chuẩn hóa/);
       assert.match(await row.locator('details dl').textContent(),index===7?/Không tham gia/:/nhận tỷ phần/);
-      assert.match(await row.locator('details dl dd').nth(3).textContent(),index===0||index===7?/^0%$/:/^16,67%$/);
+      assert.match(await row.locator('details dl dd').nth(3).textContent(),index===0||index===7?/^0%$/:/^16,6[67]%$/);
       await row.getByText('JSON kỹ thuật',{exact:true}).click();
       assert.match(await row.locator('pre').textContent(),/qa-/);
       assert.equal(await row.locator('details').first().evaluate(node=>node.open),true);
@@ -265,7 +291,7 @@ async function disclosure(page, control, screen, device) {
      if(process.env.MIS_SCREENSHOTS)await page.locator('#workspace-indicator-table').screenshot({path:process.env.MIS_SCREENSHOTS+'-details-'+name+'.png'});
      await page.locator('#workspace-asset').selectOption('ETH');
 
-     await page.getByRole('link',{name:'Tổng quan',exact:true}).click();
+     await page.getByRole('link',{name:'Overview',exact:true}).click();
      await page.getByRole('navigation',{name:'Bằng chứng'}).getByRole('link',{name:'Bằng chứng vùng mua'}).click();
      assert.equal(await page.locator('#workspace-history').evaluate(node=>node.open),false);
      assert.match(await page.locator('#workspace-research').textContent(),/Chạy nghiên cứu/);
@@ -290,6 +316,7 @@ async function disclosure(page, control, screen, device) {
      await page.locator('#paper-record').click();
      await page.locator('#paper-status').getByText(/mỗi mã một lượt/).waitFor();
      await page.reload();
+     await page.locator('#workspace-research-evidence > summary').click();
      await page.locator('#paper-positions tbody tr').first().waitFor();
      assert.equal(await page.locator('#paper-positions tbody tr').count(),1);
      const journalDownload=page.waitForEvent('download');
@@ -301,21 +328,21 @@ async function disclosure(page, control, screen, device) {
      await disclosure(page,page.locator('#workspace-research > details[data-explanation] > summary').first(),'research',name);
      await page.getByText('Mở Historical Research',{exact:true}).click();
      await page.frameLocator('iframe[title="Historical Research"]').locator('#run').waitFor();
-     await page.getByRole('link',{name:'Tổng quan',exact:true}).click();
+     await page.getByRole('link',{name:'Overview',exact:true}).click();
      await page.getByRole('navigation',{name:'Bằng chứng'}).getByRole('link',{name:'Kết quả kiểm định'}).click();
-     await page.frameLocator('iframe[title="Optimizer"]').locator('#run').waitFor();
+     await page.frameLocator('iframe[title="Single Test"]').locator('#run').waitFor();
      if(process.env.MIS_SCREENSHOTS)await page.screenshot({path:process.env.MIS_SCREENSHOTS+'-backtest-'+name+'.png'});
-     await page.getByRole('button',{name:'Auto Backtest',exact:true}).click();
-     await page.frameLocator('iframe[title="Auto Backtest"]').locator('#run').waitFor();
-     await disclosure(page,page.frameLocator('iframe[title="Auto Backtest"]').locator('.mis-disclosure > summary').first(),'backtest',name);
+     await page.getByRole('button',{name:'Auto Research',exact:true}).click();
+     await page.frameLocator('iframe[title="Auto Research"]').locator('#run').waitFor();
+     await disclosure(page,page.frameLocator('iframe[title="Auto Research"]').locator('.mis-disclosure > summary').first(),'backtest',name);
      await page.waitForFunction(()=>{
-      const frame=document.querySelector('iframe[title="Auto Backtest"]');
+      const frame=document.querySelector('iframe[title="Auto Research"]');
       const doc=frame.contentDocument;
       return doc.querySelector('#coin').value==='ETH' &&
         doc.querySelector('#coin').closest('label').hidden && frame.height>0 &&
         doc.documentElement.scrollHeight<=frame.clientHeight+2;
      });
-     await page.getByRole('link',{name:'Tổng quan',exact:true}).click();
+     await page.getByRole('link',{name:'Overview',exact:true}).click();
      await page.getByRole('navigation',{name:'Bằng chứng'}).getByRole('link',{name:'Nguồn và chất lượng dữ liệu'}).click();
      const dataFrame=page.frameLocator('iframe[title="Data Hub"]');
      await dataFrame.locator('#import').waitFor();
@@ -325,7 +352,7 @@ async function disclosure(page, control, screen, device) {
      await page.frameLocator('iframe[title="Data Hub"]').locator('#import').waitFor();
      await page.goBack();
      await page.locator('#overview-chart').waitFor();
-     console.log(name,'MIS five-screen navigation and asset context passed');
+     console.log(name,'MIS three-tab navigation and asset context passed');
     }
     if(file==='mis_market.html'){
      for(const tab of await page.locator('[data-tab]').all()) await tab.click();

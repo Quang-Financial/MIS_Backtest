@@ -3,22 +3,71 @@
 const screens = {
   overview: { title: 'Tổng quan', description: 'Thị trường hiện tại, điều kiện vùng mua và tín hiệu theo nến đã đóng.',
     tools: {} },
-  indicators: { title: 'Bộ chỉ báo', description: 'Cấu hình đang dùng và các cấu hình đối chứng nghiên cứu.', tools: {} },
   research: { title: 'Research', description: 'Đối chiếu kết quả lịch sử và các giai đoạn thị trường.',
-    tools: { 'Historical Research': 'ces_history.html' } },
-  backtest: { title: 'Backtest', description: 'Tìm kiếm, so sánh và kiểm thử cấu hình CES.',
-    tools: { 'Optimizer': 'ces_optimizer.html', 'Auto Backtest': 'ces_auto.html' } },
+    tools: { 'Single Test': 'ces_optimizer.html', 'Auto Research': 'ces_auto.html' } },
   data: { title: 'Data Hub', description: 'Kiểm tra chất lượng, cập nhật và nhập xuất dữ liệu lịch sử.',
     tools: { 'Data Hub': 'mis_datahub.html' } },
 };
 const routes = Object.entries(screens).flatMap(([screen, config]) =>
   Object.entries(config.tools).map(([label, file]) => ({ screen, label, file })));
+const historical = { screen: 'research', label: 'Historical Research', file: 'ces_history.html' };
+const screenId = id => ['indicators', 'backtest'].includes(id) ? 'research' : id;
 const overview = document.querySelector('#workspace-overview');
 const nav = document.querySelector('#workspace-nav');
 const tools = document.querySelector('#workspace-tools');
 const frames = document.querySelector('#workspace-frames');
+const researchFrames = document.querySelector('#workspace-research-frames');
+const configurationPanel = document.querySelector('#workspace-configuration');
+const evidencePanel = document.querySelector('#workspace-research-evidence');
+let singleHandoff;
 const library = document.querySelector('#workspace-library');
 const research = document.querySelector('#workspace-research');
+document.getElementById('workspace-config-export').onclick = () => {
+  const value = MISStrategy.read(asset.value);
+  const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'MIS-' + asset.value + '-strategy.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+const configFile = document.getElementById('workspace-config-import');
+const configStatus = document.getElementById('workspace-config-status');
+let configImportRevision = 0;
+let configImportAsset;
+
+function syncConfigImportAsset() {
+  if (configImportAsset === asset.value) return;
+  configImportAsset = asset.value;
+  configImportRevision++;
+  configFile.value = '';
+  configStatus.textContent = '';
+}
+
+configFile.onchange = async () => {
+  const ticket = ++configImportRevision;
+  const file = configFile.files[0];
+  const coin = asset.value;
+  const current = () => ticket === configImportRevision && coin === asset.value;
+  if (!file) return;
+  configStatus.textContent = '';
+  try {
+    const text = await file.text();
+    if (!current()) return;
+    const value = JSON.parse(text);
+    if (value.mode === 'A' || value.mode === 'B') {
+      const { rules } = MISStrategy.read(coin);
+      MISStrategy.save(coin, { flex: value.flex, rules: { ...rules, [value.mode]: value.rules } });
+    } else {
+      MISStrategy.save(coin, value);
+    }
+    if (current()) configStatus.textContent = 'Đã nhập bản nghiên cứu ' + coin + '.';
+  } catch (error) {
+    if (current()) configStatus.textContent = error.message;
+  } finally {
+    if (current()) configFile.value = '';
+  }
+};
 const historyPanel = document.querySelector('#workspace-history');
 const data = document.querySelector('#workspace-data');
 const asset = document.querySelector('#workspace-asset');
@@ -56,7 +105,7 @@ function renderLibrary() {
   identity.textContent = '';
   weight.textContent = '';
   try {
-    const saved = CESShared.load();
+    const saved = MISStrategy.read(asset.value).flex;
     const flex = CESAuto.lock(saved);
     config.textContent = 'Phiên bản ' + flex.version + ' · CES ≥ ' + flex.threshold +
       ' · Cấu hình nghiên cứu, chưa duyệt kích hoạt.';
@@ -74,10 +123,11 @@ function renderLibrary() {
       item.textContent = text;
       gates.append(item);
     }
-    const total = CESDynamic.validate(flex.dynamic);
+    const normalized = MISStrategy.normalizedWeights(flex.dynamic);
+    const total = 100;
     weight.textContent = 'Tổng trọng số đang bật: ' + total + ' · điểm chuẩn hóa trên 100.';
     const legacyFrame = {weekly:'1W',daily:'1D',ema:'1W',fear:'1D',base:'1W'};
-    for (const row of flex.dynamic) {
+    for (const [index, row] of flex.dynamic.entries()) {
       const name = CESDynamic.name(row);
       const frame = row.tf ?? legacyFrame[row.id] ?? '—';
       const operators = { le: '≤', ge: '≥', up: 'Cắt lên', down: 'Cắt xuống' };
@@ -102,7 +152,7 @@ function renderLibrary() {
       const summary = document.createElement('summary');
       summary.textContent = 'Cách tính và nguồn';
       const details = document.createElement('dl');
-      const share = row.enabled ? 100 * row.weight / total : 0;
+      const share = normalized[index];
       const fields = [
         ['Khung thời gian', frame], ['Thông số thực thi', parameters || 'Chưa có'],
         ['Trọng số gốc', String(row.weight)],
@@ -154,6 +204,7 @@ function renderLibrary() {
 }
 
 function openScreen(id, file) {
+  id = screenId(id);
   if (!Object.hasOwn(screens, id)) id = 'overview';
   if (file && id !== 'overview') chosenTool.set(id, file);
   if (activeScreen !== id || location.hash !== '#' + id) {
@@ -179,24 +230,24 @@ function refineTool(doc, file) {
   if (file === 'ces_auto.html') {
     const result = get('results').closest('section');
     const setup = get('run').closest('section');
-    setup.before(result);
     collapse(doc, 'Phương pháp và kiểm toán', [result.querySelector('small'), get('researchAudit')], get('results'));
-    const thresholdFields = ['capital','mdd','mae','goal','library','import','split']
+    const thresholdFields = ['capital','library','import','split']
       .map(id => get(id)?.closest('label'));
     const indicators = doc.querySelector('[data-type]')?.closest('.grid');
-    collapse(doc, 'Cài đặt nâng cao', [...thresholdFields, indicators, get('importStatus')], get('run'));
-    result.querySelector('h3').textContent = 'Kết quả trong mẫu và ngoài mẫu';
+    collapse(doc, 'Nguồn cấu hình và dữ liệu', [...thresholdFields, get('importStatus')], get('run'));
+    if (indicators) indicators.closest('details').open = true;
+    result.querySelector('h3').textContent = 'Top 20 qua bộ lọc rủi ro';
+    result.querySelector('small').textContent = 'Xếp hạng theo mục tiêu trong mẫu; chỉ hiện ứng viên đạt giới hạn ngoài mẫu.';
+    doc.querySelector('h2').hidden = true;
+    doc.querySelector('h3').textContent = 'Không gian tìm kiếm';
+    get('run').textContent = 'Chạy Auto Research';
   }
   if (file === 'ces_optimizer.html') {
-    const result = get('results').closest('section');
-    const setup = get('mode').closest('section');
-    setup.before(result);
-    const rules = get('threshold').closest('section');
-    const factors = get('params').closest('section');
-    const run = get('run');
-    const status = get('status');
-    collapse(doc, 'Cài đặt điều kiện và bộ chỉ báo', [rules, factors]);
-    setup.append(run, status);
+    doc.querySelector('h2').hidden = true;
+    get('run').textContent = 'Chạy một cấu hình';
+    get('threshold').closest('section').append(Object.assign(doc.createElement('small'), {
+      textContent: 'Để đối chiếu với Auto Research, lần chạy áp dụng khóa BTC giảm tối thiểu 40% và đóng tuần dưới EMA200.',
+    }));
   }
   if (file === 'ces_history.html') {
     collapse(doc, 'Phương pháp kiểm chứng', [get('run').closest('section').querySelector('h3 + p')]);
@@ -254,6 +305,31 @@ function frameFor(route, container = frames) {
       '.mis-disclosure>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;list-style:none}' +
       '.mis-disclosure>summary::-webkit-details-marker{display:none}.disclosure-mark{font-weight:750;font-size:1.2rem}' +
       '.mis-disclosure>summary:focus-visible{outline:3px solid #176450;outline-offset:2px}';
+    if (route.file === 'ces_optimizer.html') {
+      const editors = '#indDialog[open], #rulesDialog[open]';
+      embedStyle.textContent += '@media(max-width:600px){:is(' + editors + '){' +
+        'position:fixed;inset:var(--editor-center,50%) 0 auto;margin:0 auto;transform:translateY(-50%);' +
+        'max-height:var(--editor-height,85vh)!important;overflow-y:auto}}';
+      const fitEditors = () => {
+        if (frame.hidden || frame.clientWidth > 600 || !doc.querySelector(editors)) return;
+        const bounds = frame.getBoundingClientRect();
+        const viewport = window.visualViewport;
+        const viewportTop = viewport?.offsetTop ?? 0;
+        const top = Math.max(0, viewportTop - bounds.top);
+        const bottom = Math.min(frame.clientHeight, viewportTop + (viewport?.height ?? innerHeight) - bounds.top);
+        if (bottom <= top + 24) return;
+        doc.documentElement.style.setProperty('--editor-center', (top + bottom) / 2 + 'px');
+        doc.documentElement.style.setProperty('--editor-height', (bottom - top - 24) + 'px');
+      };
+      const listeners = new AbortController();
+      const options = { signal: listeners.signal, passive: true };
+      window.addEventListener('scroll', fitEditors, options);
+      window.addEventListener('resize', fitEditors, options);
+      window.visualViewport?.addEventListener('scroll', fitEditors, options);
+      window.visualViewport?.addEventListener('resize', fitEditors, options);
+      doc.addEventListener('click', fitEditors, options);
+      frame.addEventListener('load', () => listeners.abort(), { once: true });
+    }
     doc.head.append(embedStyle);
     const coinControl = doc.getElementById('coin');
     const coinLabel = coinControl?.closest('label') ?? coinControl?.closest('.coin-picker') ?? coinControl;
@@ -289,7 +365,8 @@ function frameFor(route, container = frames) {
       const url = new URL(link.href);
       if (url.origin !== location.origin) return;
       const file = url.pathname.split('/').at(-1);
-      const next = routes.find(item => item.file === file);
+      const next = [...routes, historical].find(item => item.file === file);
+      if (next === historical) { event.preventDefault(); historyPanel.open = true; openScreen('research'); return; }
       if (file === 'ces_monitor.html') { event.preventDefault(); openScreen('overview'); return; }
       if (next || file === 'index.html') {
         event.preventDefault();
@@ -299,9 +376,11 @@ function frameFor(route, container = frames) {
     doc.addEventListener('change', event => {
       if (event.target.id === 'coin' && Array.from(asset.options).some(option => option.value === event.target.value)) {
         asset.value = event.target.value;
+        syncConfigImportAsset();
       }
     });
     syncAsset(doc);
+    if (route.file === 'ces_optimizer.html') deliverSingleHandoff(frame);
   });
   frame.src = route.file;
   views.set(route.file, frame);
@@ -309,7 +388,23 @@ function frameFor(route, container = frames) {
   return frame;
 }
 
+function deliverSingleHandoff(frame) {
+  if (!singleHandoff || !frame.contentWindow.MISSingleTest) return;
+  frame.contentWindow.MISSingleTest.open(singleHandoff);
+  singleHandoff = null;
+}
+
+window.MISResearchNavigation = {
+  openSingle(candidate) {
+    singleHandoff = structuredClone(candidate);
+    asset.value = candidate.coin;
+    openScreen('research', 'ces_optimizer.html');
+  },
+};
+
 function render(requested) {
+  syncConfigImportAsset();
+  requested = screenId(requested);
   activeScreen = Object.hasOwn(screens, requested) ? requested : 'overview';
   const screen = screens[activeScreen];
   const available = routes.filter(route => route.screen === activeScreen);
@@ -323,12 +418,15 @@ function render(requested) {
   overview.hidden = activeScreen !== 'overview';
   if (!overview.hidden) MISOverview.select(asset.value);
   MISOverview.setActive(!overview.hidden);
-  library.hidden = activeScreen !== 'indicators';
+  const researching = activeScreen === 'research';
+  configurationPanel.hidden = !researching;
+  evidencePanel.hidden = !researching;
+  library.hidden = !researching;
   research.hidden = activeScreen !== 'research';
   data.hidden = activeScreen !== 'data';
   document.querySelector('#data-asset').textContent = asset.value;
   if (!library.hidden) renderLibrary();
-  tools.replaceChildren(...(activeScreen === 'backtest' ? available : []).map(route => {
+  tools.replaceChildren(...(activeScreen === 'research' ? available : []).map(route => {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = route.label;
@@ -336,12 +434,17 @@ function render(requested) {
     button.onclick = () => openScreen(activeScreen, route.file);
     return button;
   }));
-  const frame = selected && (activeScreen !== 'research' || historyPanel.open)
-    ? frameFor(selected, activeScreen === 'research' ? historyPanel : frames) : null;
-  for (const view of views.values()) view.hidden = view !== frame;
+  const frame = selected ? frameFor(selected, researching ? researchFrames : frames) : null;
+  const historyFrame = activeScreen === 'research' && evidencePanel.open && historyPanel.open ? frameFor(historical, historyPanel) : null;
+  for (const view of views.values()) view.hidden = view !== frame && view !== historyFrame;
+  if (historyFrame) {
+    syncAsset(historyFrame.contentDocument);
+    historyFrame.dispatchEvent(new Event('workspace-visible'));
+  }
   if (frame) {
     syncAsset(frame.contentDocument);
     frame.dispatchEvent(new Event('workspace-visible'));
+    if (selected.file === 'ces_optimizer.html') deliverSingleHandoff(frame);
   }
 }
 
@@ -349,6 +452,17 @@ asset.addEventListener('change', () => {
   render(activeScreen);
   for (const frame of views.values()) if (!frame.hidden) syncAsset(frame.contentDocument);
 });
+window.addEventListener('mis-strategy-change', event => {
+  if (event.detail.asset !== asset.value) return;
+  if (!library.hidden) renderLibrary();
+  if (event.detail.source !== 'ranking') {
+    views.get('ces_optimizer.html')?.contentWindow.dispatchEvent(new Event('mis-strategy-change'));
+  }
+});
+document.querySelectorAll('[data-research-panel]').forEach(link => link.addEventListener('click', () => {
+  document.getElementById(link.dataset.researchPanel).open = true;
+}));
+evidencePanel.addEventListener('toggle', () => { if (activeScreen === 'research') render('research'); });
 historyPanel.addEventListener('toggle', () => { if (activeScreen === 'research') render('research'); });
 window.addEventListener('hashchange', () => render(location.hash.slice(1)));
 window.addEventListener('popstate', () => render(location.hash.slice(1)));
