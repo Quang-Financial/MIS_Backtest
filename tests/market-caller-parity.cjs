@@ -3,6 +3,7 @@ const { createHash } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { chromium } = require('playwright');
+const { seedPinnedResearch } = require('./v180-browser.cjs');
 
 const [directory, btcPath, fearPath] = process.argv.slice(2);
 assert.ok(directory && btcPath && fearPath, 'Pass the candle directory, BTC fixture, and Fear & Greed fixture');
@@ -89,8 +90,8 @@ async function parity(browser, coin, layout, viewport) {
     await overview.waitForFunction(() => !document.querySelector('#overview-refresh').disabled);
     await hookSignals(overview);
     await overview.selectOption('#workspace-asset', coin);
-    await overview.locator('#overview-pin').click({ timeout: 20000 });
-    await overview.getByText(new RegExp('Đã ghim ' + coin + ' đến')).waitFor();
+    await overview.locator('#overview-identity[title]').waitFor();
+    await seedPinnedResearch(overview, coin);
 
     const auto = await context.newPage();
     await auto.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
@@ -203,8 +204,8 @@ async function btcSprint(browser, viewport) {
     await marketRoutes(context);
     const page = await context.newPage();
     await page.goto(origin + '/index.html');
-    await page.locator('#overview-pin').click({ timeout: 20000 });
-    await page.getByText(/Đã ghim BTC đến/).waitFor();
+    await page.locator('#overview-identity[title]').waitFor();
+    await seedPinnedResearch(page, 'BTC');
     const live = await page.locator('#overview-identity').getAttribute('title');
     assert.match(await page.locator('#overview-approval').textContent(), /Chưa có hồ sơ/);
     assert.doesNotMatch(await page.locator('#overview-decision').textContent(), /BUY READY/);

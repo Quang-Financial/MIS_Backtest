@@ -669,7 +669,6 @@ const MISOverview = (() => {
         renderSignal(...entry, flex, end, adjusted);
         at('identity').textContent = 'Cấu hình ' + strategyId.slice(0, 12) + ' · Snapshot ' + snapshotId.slice(0, 12);
         at('identity').title = strategyId + ' / ' + snapshotId;
-        at('pin').disabled = false;
       } catch (error) {
         if (ticket !== signalRequest || currentSnapshot !== snapshot) return;
         status('Không thể xác nhận CES: ' + error.message);
@@ -689,8 +688,6 @@ const MISOverview = (() => {
     at('progress').removeAttribute('value');
     for (const field of ['count', 'required', 'missing']) at(field).textContent = '—';
     currentSnapshot = null;
-    at('pin').disabled = true;
-    at('pin-status').textContent = '';
     at('identity').textContent = 'Cấu hình và snapshot: chờ dữ liệu';
     at('identity').removeAttribute('title');
     zoneIndex = null;
@@ -759,20 +756,5 @@ const MISOverview = (() => {
   window.addEventListener('offline', syncLive);
   window.addEventListener('pagehide', () => { live.stop(); clearInterval(fearTimer); fearTimer = null; });
   window.addEventListener('pageshow', syncLive);
-  at('pin').addEventListener('click', async () => {
-    const snapshot = currentSnapshot;
-    if (!snapshot) return;
-    const coin = asset;
-    at('pin').disabled = true;
-    try {
-      await pinnedResearchSnapshot(coin, snapshot);
-      window.dispatchEvent(new Event('mis-snapshot-pinned'));
-      if (snapshot === currentSnapshot) at('pin-status').textContent = 'Đã ghim ' + coin + ' đến ' + date(snapshot.end);
-    } catch {
-      if (snapshot === currentSnapshot) at('pin-status').textContent = 'Không lưu được snapshot.';
-    } finally {
-      if (snapshot === currentSnapshot) at('pin').disabled = false;
-    }
-  });
   return { select, setActive };
 })();

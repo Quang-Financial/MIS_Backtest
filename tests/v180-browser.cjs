@@ -60,12 +60,24 @@ async function chartReady(page, asset) {
     !document.querySelector('#overview-refresh').disabled &&
     document.querySelector('#overview-chart-empty').hidden, asset);
   if (asset === 'SUI') {
-    assert.ok(await page.locator('#overview-pin').isDisabled(), 'SUI fixture has less than 200 closed weeks');
+    assert.equal(await page.locator('#overview-identity').getAttribute('title'), null, 'SUI fixture has less than 200 closed weeks');
     assert.match(await page.locator('#overview-decision').textContent(), /^RISK ALERT/);
   } else {
-    assert.ok(await page.locator('#overview-pin').isEnabled());
+    assert.match(await page.locator('#overview-identity').getAttribute('title'), /^[a-f0-9]{64} \/ [a-f0-9]{64}$/);
     assert.match(await page.locator('#overview-score').textContent(), /\d\s*\/\s*100/);
   }
+}
+
+async function seedPinnedResearch(page, coin) {
+  return page.evaluate(async asset => {
+    const assetBars = fullDaily(asset);
+    const [a, b, fear] = await Promise.all([
+      assetBars, asset === 'BTC' ? assetBars : fullDaily('BTC'), fearDaily(),
+    ]);
+    const snapshot = await researchSnapshot(asset, a, b, fear);
+    await pinnedResearchSnapshot(asset, snapshot);
+    return snapshot.snapshotId;
+  }, coin);
 }
 
 async function verifyRefreshFeedback(page) {
@@ -395,4 +407,4 @@ if (require.main === module) main().catch(error => {
   process.exitCode = 1;
 });
 
-module.exports = { setup, chartReady, market, clock, dayMs, date, expectedChart };
+module.exports = { setup, chartReady, seedPinnedResearch, market, clock, dayMs, date, expectedChart };

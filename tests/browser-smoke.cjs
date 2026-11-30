@@ -1,5 +1,6 @@
 const { chromium, webkit } = require('playwright');
 const assert = require('node:assert/strict');
+const { seedPinnedResearch } = require('./v180-browser.cjs');
 const pages = ['index.html','mis_market.html','ces_optimizer.html','ces_auto.html','ces_history.html','ces_monitor.html','mis_datahub.html','ces_compare.html'];
 async function disclosure(page, control, screen, device) {
  const container=control.locator('..');
@@ -124,8 +125,9 @@ async function disclosure(page, control, screen, device) {
      await page.locator('#overview-decision[data-state="watch"] span').getByText('Vùng giả thuyết, điểm CES chưa đạt.',{exact:true}).waitFor();
      assert.match(await page.locator('#overview-gate-dd').textContent(),/40%/);
      assert.match(await page.locator('#overview-approval').textContent(),/khác khóa/);
-     await page.locator('#overview-pin').click();
-     await page.getByText(/Đã ghim ETH đến/).waitFor();
+     assert.equal(await page.locator('#overview-pin').count(), 0);
+     assert.equal(await page.evaluate(() => pinnedResearchSnapshot('ETH')), undefined);
+     await seedPinnedResearch(page, 'ETH');
      const liveIdentity=await page.locator('#overview-identity').getAttribute('title');
      assert.match(liveIdentity,/^[a-f0-9]{64} \/ [a-f0-9]{64}$/);
      const parityPage=await context.newPage();

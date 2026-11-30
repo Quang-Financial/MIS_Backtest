@@ -147,7 +147,7 @@ async function run(browser, device, viewport) {
     await page.reload();
     await page.locator('#overview-rows [aria-pressed="true"]').waitFor();
     assert.equal(await page.locator('#overview-rows tr').count(), Math.min(15, output.candidates.length));
-    assert.equal(await page.locator('#overview-pin').textContent(), 'Lưu dữ liệu cho Auto Backtest');
+    assert.equal(await page.locator('#overview-pin').count(), 0);
     assert.equal(await page.evaluate(() => Object.keys(localStorage)
       .filter(key => key.startsWith('mis-strategy-v181:run:BTC:')).length), 0);
     assert.ok(output.candidates.length > 15);
