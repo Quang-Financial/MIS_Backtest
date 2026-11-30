@@ -86,9 +86,10 @@
   function record(report) {
     if (report.partial) return;
     const { coin, mode, provenance, from, to } = report;
+    const inSample = report.audit?.periods?.inSample;
     const rows = ranked(report).map(({ flex, rules, roi, cagr, mdd, mae }, index) => ({ flex, rules, roi, cagr, mdd, mae, mode,
         capital: report.capital, fee: report.fee, slippage: report.slippage,
-        inputMode: provenance.inputMode, rank: index + 1, id: provenance.runId + ':' + index, runId: provenance.runId, snapshotId: provenance.snapshotId, from, to }));
+        inputMode: provenance.inputMode, rank: index + 1, id: provenance.runId + ':' + index, runId: provenance.runId, snapshotId: provenance.snapshotId, from, to, inSample }));
     const id = runPrefix(coin) + mode + ':' + provenance.runId;
     if (localStorage.getItem(id) === null) localStorage.setItem(id, JSON.stringify({ recordedAt: Date.now(), rows }));
     window.dispatchEvent(new CustomEvent('mis-strategy-change', { detail: { asset: coin, source: 'ranking' } }));

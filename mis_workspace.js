@@ -31,25 +31,41 @@ document.getElementById('workspace-config-export').onclick = () => {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
-document.getElementById('workspace-config-import').onchange = async event => {
-  const file = event.target.files[0];
+const configFile = document.getElementById('workspace-config-import');
+const configStatus = document.getElementById('workspace-config-status');
+let configImportRevision = 0;
+let configImportAsset;
+
+function syncConfigImportAsset() {
+  if (configImportAsset === asset.value) return;
+  configImportAsset = asset.value;
+  configImportRevision++;
+  configFile.value = '';
+  configStatus.textContent = '';
+}
+
+configFile.onchange = async () => {
+  const ticket = ++configImportRevision;
+  const file = configFile.files[0];
   const coin = asset.value;
-  const status = document.getElementById('workspace-config-status');
+  const current = () => ticket === configImportRevision && coin === asset.value;
   if (!file) return;
+  configStatus.textContent = '';
   try {
-    const value = JSON.parse(await file.text());
-    if (coin !== asset.value) throw Error('Tài sản đã đổi trong khi đọc tệp.');
+    const text = await file.text();
+    if (!current()) return;
+    const value = JSON.parse(text);
     if (value.mode === 'A' || value.mode === 'B') {
       const { rules } = MISStrategy.read(coin);
       MISStrategy.save(coin, { flex: value.flex, rules: { ...rules, [value.mode]: value.rules } });
     } else {
       MISStrategy.save(coin, value);
     }
-    status.textContent = 'Đã nhập bản nghiên cứu ' + coin + '.';
+    if (current()) configStatus.textContent = 'Đã nhập bản nghiên cứu ' + coin + '.';
   } catch (error) {
-    status.textContent = error.message;
+    if (current()) configStatus.textContent = error.message;
   } finally {
-    event.target.value = '';
+    if (current()) configFile.value = '';
   }
 };
 const historyPanel = document.querySelector('#workspace-history');
@@ -360,6 +376,7 @@ function frameFor(route, container = frames) {
     doc.addEventListener('change', event => {
       if (event.target.id === 'coin' && Array.from(asset.options).some(option => option.value === event.target.value)) {
         asset.value = event.target.value;
+        syncConfigImportAsset();
       }
     });
     syncAsset(doc);
@@ -386,6 +403,7 @@ window.MISResearchNavigation = {
 };
 
 function render(requested) {
+  syncConfigImportAsset();
   requested = screenId(requested);
   activeScreen = Object.hasOwn(screens, requested) ? requested : 'overview';
   const screen = screens[activeScreen];

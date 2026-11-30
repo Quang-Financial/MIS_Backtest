@@ -464,10 +464,14 @@ const MISOverview = (() => {
             ' · bán ' + rules.sell.map(leg => leg.pct + '% tại +' + leg.gain + '%').join(', ') +
             ' · trailing ' + trailingAllocation + '% khi giảm ' + rules.trail + '%';
         });
-        const metrics = candidate ? ['ROI', 'CAGR', 'MDD', 'MAE'].map(metric =>
-          metric + ' ' + format(candidate[metric.toLowerCase()]) + '%').join(' · ') +
-          ' · ' + candidate.from + '–' + candidate.to + ' · Run ' + candidate.runId.slice(0, 8)
-          : 'Chưa có kết quả kiểm thử cho bản đang soạn.';
+        let metrics = 'Chưa có kết quả kiểm thử cho bản đang soạn.';
+        if (candidate) {
+          const scores = ['ROI', 'CAGR', 'MDD', 'MAE'].map(metric =>
+            metric + ' ' + format(candidate[metric.toLowerCase()]) + '%').join(' · ');
+          const period = Array.isArray(candidate.inSample) && candidate.inSample.length === 2
+            ? candidate.inSample.join('–') : 'Chưa lưu ngày trong mẫu';
+          metrics = 'Trong mẫu · ' + scores + ' · ' + period + ' · Run ' + candidate.runId.slice(0, 8);
+        }
         at('config-summary').textContent = [...indicators, ...allocation, metrics].join(' | ');
         at('pin').disabled = false;
       } catch (error) {
