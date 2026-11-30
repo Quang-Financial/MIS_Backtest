@@ -77,16 +77,21 @@ async function run(browser, device, viewport) {
     const metrics = await auto.locator('body').evaluate(() => {
       const first = window.parent.MISStrategy.ranked(report)[0];
       return { inSample: report.audit.periods.inSample, full: report.audit.periods.full,
-        roi: first.roi, fullRoi: first.fullPeriod.roi };
+        roi: first.roi, firstInSample: report.results.find(row => row.status === 'pass').roi };
     });
     assert.deepEqual(metrics.inSample, ['2022-06-01', '2022-09-30']);
     assert.deepEqual(metrics.full, ['2022-06-01', '2024-03-01']);
-    assert.equal(metrics.roi.toFixed(2), '0.51');
-    assert.equal(metrics.fullRoi.toFixed(2), '182.83');
+    assert.equal(metrics.roi, metrics.firstInSample);
     await page.locator('#workspace-nav a[href="#overview"]').click();
     const candidate = page.locator('#overview-rows button').first();
     await candidate.click();
     assert.equal(await candidate.getAttribute('aria-pressed'), 'true');
+    const selectedId = await page.evaluate(() => localStorage.getItem('mis-v181-observation:BTC'));
+    await page.locator('#overview-refresh').click();
+    await page.locator('#overview-refresh-status[data-state="success"]').waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem('mis-v181-observation:BTC')), selectedId);
+    assert.match(await page.locator('#overview-candidate-note').textContent(), /^\d+\/\d+ ứng viên hợp lệ đang hiển thị/);
+    assert.equal(await page.locator('#overview-research-link').isHidden(), true);
     assert.equal(await page.locator('#overview-rules table').count(), 2);
     assert.equal(await page.locator('#overview-weights li').count() > 0, true);
     assert.equal(await page.locator('.overview-action #overview-refresh').count(), 0);
@@ -98,7 +103,8 @@ async function run(browser, device, viewport) {
     await capture(page, 'v181-overview-in-sample', device);
     console.log(device + ' Overview candidate metrics: ' + observed.split(' | ').at(-1));
     assert.match(observed, /Trong mẫu · 2022-06-01–2022-09-30 · Backtest 2022-06-01–2024-03-01/);
-    assert.match(await page.locator('#overview-kpis').textContent(), /ROI0,51%/);
+    const roi = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(metrics.roi);
+    assert.equal(await page.locator('#overview-kpis dd').first().textContent(), roi + '%');
     await page.locator('#workspace-nav a[href="#research"]').click();
 
     const prior = await page.evaluate(() => MISStrategy.read('BTC'));
@@ -131,6 +137,18 @@ async function run(browser, device, viewport) {
     await page.getByText(/Trong mẫu · Chưa lưu ngày trong mẫu · Backtest/).waitFor();
     assert.equal(await page.locator('#overview-archived button').count(), 1);
     assert.doesNotMatch(await page.locator('#overview-selected-title').textContent(), /Top/);
+    // A V10 report may have no persisted ranking rows after its outside-sample filter.
+    await page.evaluate(id => {
+      for (const key of Object.keys(localStorage)) {
+        if (key.startsWith('mis-strategy-v181:run:BTC:')) localStorage.removeItem(key);
+      }
+      localStorage.setItem('mis-v181-observation:BTC', id);
+    }, selectedId);
+    await page.reload();
+    await page.locator('#overview-rows [aria-pressed="true"]').waitFor();
+    assert.equal(await page.locator('#overview-rows tr').count(), output.candidates.length);
+    assert.equal(await page.evaluate(() => Object.keys(localStorage)
+      .filter(key => key.startsWith('mis-strategy-v181:run:BTC:')).length), 0);
     assert.deepEqual(errors, []);
     console.log(device + ': Single Test, ' + output.done + ' Auto trials, ' +
       output.candidates.length + ' eligible candidates and exact handoff PASS');

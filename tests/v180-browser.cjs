@@ -68,6 +68,42 @@ async function chartReady(page, asset) {
   }
 }
 
+async function verifyRefreshFeedback(page) {
+  const note = page.locator('#overview-candidate-note');
+  const refresh = page.locator('#overview-refresh');
+  const feedback = page.locator('#overview-refresh-status');
+  assert.match(await note.textContent(), /^Không có ứng viên hợp lệ.*Chưa có lượt/);
+  assert.equal(await page.locator('#overview-research-link').getAttribute('href'), '#research');
+  assert.match(await feedback.textContent(), /Đã tải dữ liệu thị trường lúc .* UTC/);
+
+  await page.evaluate(() => localStorage.setItem('mis-strategy-v181:run:BTC:A:empty-fixture',
+    JSON.stringify({ recordedAt: Date.now(), rows: [] })));
+  const endpoint = 'https://www.okx.com/api/v5/market/history-candles?**';
+  let finish;
+  const reply = new Promise(resolve => { finish = resolve; });
+  const fail = async route => {
+    await reply;
+    await route.fulfill({ status: 503, body: 'fixture outage' });
+  };
+  await page.route(endpoint, fail);
+  try {
+    await refresh.click();
+    assert.equal(await feedback.getAttribute('data-state'), 'pending');
+    assert.equal(await refresh.isDisabled(), true);
+    await note.filter({ hasText: /^Không có ứng viên hợp lệ.*Có lượt đã lưu/ }).waitFor();
+    finish();
+    await page.locator('#overview-refresh-status[data-state="error"]').waitFor();
+    assert.match(await feedback.textContent(), /dữ liệu thị trường.*503/);
+    assert.match(await note.textContent(), /^Không có ứng viên hợp lệ/);
+  } finally {
+    finish();
+    await page.unroute(endpoint, fail);
+  }
+  await refresh.click();
+  await chartReady(page, 'BTC');
+  assert.equal(await feedback.getAttribute('data-state'), 'success');
+}
+
 async function readCanvas(page, id = '#overview-chart') {
   return page.locator(id).evaluate(canvas => canvas.toDataURL());
 }
@@ -194,6 +230,7 @@ async function exercise(page, device, mobile) {
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(origin + '/index.html');
   await chartReady(page, 'BTC');
+  await verifyRefreshFeedback(page);
 
   const action = await page.locator('.overview-action').boundingBox();
   const ces = await page.locator('.overview-signal').boundingBox();

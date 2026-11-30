@@ -354,17 +354,56 @@ const MISOverview = (() => {
   }
 
   let observationMode;
+  let observationReports = {};
+  let reportReadFailed = false;
+  let reportRequest = 0;
+
+  async function readObservationReports(coin, ticket) {
+    const sequence = ++reportRequest;
+    const selected = localStorage.getItem(selectionKey(coin));
+    const runId = selected?.match(/^(.+):is:[0-9]+$/)?.[1];
+    try {
+      const reports = await MISStrategy.readResearchReports(coin, runId);
+      if (ticket !== request || sequence !== reportRequest) return;
+      observationReports = reports;
+      reportReadFailed = reports.unrecognized === true;
+    } catch {
+      if (ticket !== request || sequence !== reportRequest) return;
+      observationReports = {};
+      reportReadFailed = true;
+    }
+  }
+
   function renderCandidates() {
     const coin = asset;
-    const entries = MISStrategy.candidates(coin);
+    let inventory;
+    try {
+      inventory = MISStrategy.candidateInventory(coin);
+    } catch {
+      at('rows').replaceChildren();
+      at('archived').replaceChildren();
+      at('archived').hidden = true;
+      at('mode-control').hidden = true;
+      at('observation-config').textContent = 'Bản soạn';
+      at('candidate-note').textContent = 'Chưa xác định được số ứng viên. Không đọc được bảng xếp hạng đã lưu.';
+      at('research-link').hidden = false;
+      return undefined;
+    }
+    const { entries, runCount } = inventory;
+    const { latest, selected } = observationReports;
+    const latestRows = latest ? MISStrategy.observationRows(latest) : [];
+    const selectedRows = selected && selected.provenance.runId !== latest?.provenance.runId
+      ? MISStrategy.observationRows(selected) : [];
     const savedId = localStorage.getItem(selectionKey(coin));
-    const saved = entries.find(row => row.id === savedId);
-    const modes = [...new Set(entries.map(row => row.mode))];
+    const saved = [...latestRows, ...selectedRows, ...entries].find(row => row.id === savedId);
+    const modes = [...new Set([...(latest ? [latest.mode] : []), ...entries.map(row => row.mode),
+      ...(saved ? [saved.mode] : [])])];
     const mode = observationMode ?? saved?.mode ?? modes[0];
     const first = entries.find(row => row.mode === mode);
-    const candidate = saved?.mode === mode && saved ? saved : savedId === null ? first : undefined;
-    const visible = first ? entries.filter(row => row.mode === mode && row.runId === first.runId).slice(0, 10) : [];
-    const archived = candidate && !visible.includes(candidate);
+    const visible = latest && latest.mode === mode ? latestRows : first
+      ? entries.filter(row => row.mode === mode && row.runId === first.runId).slice(0, 20) : [];
+    const candidate = saved?.mode === mode && saved ? saved : savedId === null ? visible[0] : undefined;
+    const archived = candidate && !visible.some(row => row.id === candidate.id);
     const modeSelect = at('mode');
     modeSelect.replaceChildren(...modes.map(value => new Option('CES-' + value, value)));
     modeSelect.value = mode ?? '';
@@ -397,10 +436,18 @@ const MISOverview = (() => {
     at('rows').replaceChildren(...visible.map(row => candidateRow(row)));
     at('archived').replaceChildren(...(archived ? [candidateRow(candidate, true)] : []));
     at('archived').hidden = !archived;
-    at('candidate-note').textContent = savedId && !saved ? 'Cấu hình đã chọn không còn khả dụng. Đang quan sát bản soạn.'
-      : !first ? 'Chưa có ứng viên nghiên cứu cho ' + coin + '.'
-      : archived ? 'Đang giữ cấu hình đã chọn từ lượt trước.'
-      : !candidate ? 'Đang quan sát bản soạn. Chọn một hàng để xem cấu hình.' : '';
+    const missingSelection = savedId && !saved ? ' Cấu hình đã chọn không còn khả dụng.' : '';
+    at('research-link').hidden = visible.length > 0;
+    const count = latest && latest.mode === mode ? visible.length + '/' + MISStrategy.eligibleInSample(latest).length
+      : String(visible.length);
+    at('candidate-note').textContent = visible.length
+      ? count + ' ứng viên hợp lệ đang hiển thị.' + missingSelection +
+        (archived ? ' Giữ cấu hình đã chọn từ lượt trước.' :
+          !candidate ? ' Chọn một hàng để xem cấu hình.' : '')
+      : reportReadFailed ? 'Chưa xác định được số ứng viên. Không đọc được báo cáo đã lưu.'
+      : 'Không có ứng viên hợp lệ.' + missingSelection + (runCount || latest
+        ? ' Có lượt đã lưu, nhưng không có ứng viên đủ điều kiện để hiển thị.'
+        : ' Chưa có lượt trong bảng xếp hạng đã lưu của trình duyệt này.');
     if (candidate && savedId === null) localStorage.setItem(selectionKey(coin), candidate.id);
     return candidate;
   }
@@ -548,19 +595,22 @@ const MISOverview = (() => {
   }
 
   async function refresh() {
-
     const coin = asset;
     if (!coin) return;
     const ticket = ++request;
     at('refresh').disabled = true;
+    at('refresh-status').dataset.state = 'pending';
+    at('refresh-status').textContent = 'Đang cập nhật dữ liệu thị trường…';
     reset();
     status('Đang kiểm tra dữ liệu.');
-    try {
-      renderConfiguration(renderCandidates());
-    } catch (error) {
-      status('Không thể đọc cấu hình: ' + error.message);
-    }
-    await Promise.allSettled([loadPrice(coin, ticket), (async () => {
+    at('candidate-note').textContent = 'Đang đọc ứng viên đã lưu…';
+    at('research-link').hidden = true;
+    const research = readObservationReports(coin, ticket).then(() => {
+      if (ticket === request) renderConfiguration(renderCandidates());
+    }).catch(error => {
+      if (ticket === request) status('Không thể đọc cấu hình: ' + error.message);
+    });
+    await Promise.allSettled([research, loadPrice(coin, ticket), (async () => {
       try {
         const volumes = new Map();
         const bars = await fullDaily(coin, volumes);
@@ -584,9 +634,15 @@ const MISOverview = (() => {
         const snapshot = await researchSnapshot(coin, bars, btc, fearObservations);
         if (ticket !== request) return;
         currentSnapshot = snapshot;
+        await research;
+        if (ticket !== request) return;
+        at('refresh-status').dataset.state = 'success';
+        at('refresh-status').textContent = 'Đã tải dữ liệu thị trường lúc ' + new Date().toISOString().slice(0, 19).replace('T', ' ') + ' UTC.';
         await recalculate(snapshot);
       } catch (error) {
         if (ticket === request) {
+          at('refresh-status').dataset.state = 'error';
+          at('refresh-status').textContent = 'Không cập nhật được dữ liệu thị trường: ' + error.message;
           status('Không thể xác nhận CES: ' + error.message);
           showDecision('RISK ALERT · Chờ dữ liệu hoặc cấu hình hợp lệ.');
         }
@@ -662,6 +718,8 @@ const MISOverview = (() => {
     if (asset === coin) { draw(); return; }
     asset = coin;
     observationMode = undefined;
+    observationReports = {};
+    reportReadFailed = false;
     reset();
     refresh();
   }
@@ -672,8 +730,11 @@ const MISOverview = (() => {
     else renderConfiguration(renderCandidates());
     at('mode').focus();
   });
-  window.addEventListener('mis-strategy-change', event => {
-    if (event.detail.asset === asset && currentSnapshot) recalculate(currentSnapshot);
+  window.addEventListener('mis-strategy-change', async event => {
+    if (event.detail.asset !== asset || !currentSnapshot) return;
+    const ticket = request;
+    await readObservationReports(asset, ticket);
+    if (ticket === request && currentSnapshot) recalculate(currentSnapshot);
   });
   const chartInspector = MISOverviewInteraction.create({
     canvases: { price: at('chart'), mfi: at('mfi-chart'), rsi: at('rsi-chart') },

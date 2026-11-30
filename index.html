@@ -31,7 +31,7 @@
 <body>
   <header class="header">
     <div class="masthead">
-      <div><div class="brand">MIS <span> / </span> My Investment System</div><div class="version">V1.8.1 · CES Spot</div></div>
+      <div><div class="brand">MIS <span> / </span> My Investment System</div><div class="version">V1.8.2 · CES Spot</div></div>
       <label class="asset">Tài sản <select id="workspace-asset" aria-label="Tài sản">
         <option>BTC</option><option>ETH</option><option>BNB</option><option>SOL</option>
         <option>LINK</option><option>AVAX</option><option>SUI</option><option>OKB</option>
@@ -116,9 +116,10 @@
           <h2 id="overview-observation-title">Cấu hình quan sát</h2>
           <div class="overview-observation-head"><strong id="overview-observation-config"></strong><label id="overview-mode-control" hidden>Chế độ <select id="overview-mode"></select></label></div>
           <table class="overview-ranked"><thead><tr><th scope="col">Top</th><th scope="col">ROI</th><th scope="col">MDD</th><th scope="col">MAE</th></tr></thead><tbody id="overview-rows"></tbody><tbody id="overview-archived" aria-label="Lựa chọn từ lượt trước" hidden></tbody></table>
-          <p id="overview-candidate-note"></p>
+          <p id="overview-candidate-note" role="status"></p>
+          <p><a id="overview-research-link" href="#research" hidden>Mở Research</a></p>
           <button id="overview-refresh" type="button"><span aria-hidden="true">⟳</span> Cập nhật dữ liệu</button>
-          <p>Nhấn để cập nhật dữ liệu và nạp các ứng viên đủ điều kiện đã lưu.</p>
+          <p id="overview-refresh-status" role="status"></p>
         </section>
       </div>
       <div class="overview-meta">

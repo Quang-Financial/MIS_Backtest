@@ -255,3 +255,11 @@ iframe{min-height:0;vertical-align:top}
 
 #overview-status.overview-status-confirmed{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .overview-observation #overview-refresh{min-width:min(230px,100%)}
+
+#overview-candidate-note + p:has(> [hidden]){display:none}
+#overview-research-link{color:#005467;font-weight:700}
+#overview-refresh-status[data-state="error"]{color:#873605}
+@media(min-width:1051px){
+  .overview-signal{grid-template-columns:minmax(8.7rem,1fr) minmax(0,2fr)}
+  #overview-score{font-size:clamp(.95rem,1.65vw,1.58rem);white-space:nowrap}
+}
