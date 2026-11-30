@@ -146,9 +146,21 @@ async function run(browser, device, viewport) {
     }, selectedId);
     await page.reload();
     await page.locator('#overview-rows [aria-pressed="true"]').waitFor();
-    assert.equal(await page.locator('#overview-rows tr').count(), output.candidates.length);
+    assert.equal(await page.locator('#overview-rows tr').count(), Math.min(15, output.candidates.length));
+    assert.equal(await page.locator('#overview-pin').textContent(), 'Lưu dữ liệu cho Auto Backtest');
     assert.equal(await page.evaluate(() => Object.keys(localStorage)
       .filter(key => key.startsWith('mis-strategy-v181:run:BTC:')).length), 0);
+    assert.ok(output.candidates.length > 15);
+    const outsideId = await page.evaluate(async () => {
+      const { latest } = await MISStrategy.readResearchReports('BTC');
+      const row = MISStrategy.observationRows(latest)[15];
+      localStorage.setItem('mis-v181-observation:BTC', row.id);
+      return row.id;
+    });
+    await page.locator('#overview-refresh').click();
+    await page.locator('#overview-archived [aria-pressed="true"]').waitFor();
+    assert.equal(await page.locator('#overview-rows tr').count(), 15);
+    assert.equal(await page.evaluate(() => localStorage.getItem('mis-v181-observation:BTC')), outsideId);
     assert.deepEqual(errors, []);
     console.log(device + ': Single Test, ' + output.done + ' Auto trials, ' +
       output.candidates.length + ' eligible candidates and exact handoff PASS');

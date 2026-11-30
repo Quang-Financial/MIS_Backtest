@@ -400,8 +400,9 @@ const MISOverview = (() => {
       ...(saved ? [saved.mode] : [])])];
     const mode = observationMode ?? saved?.mode ?? modes[0];
     const first = entries.find(row => row.mode === mode);
-    const visible = latest && latest.mode === mode ? latestRows : first
-      ? entries.filter(row => row.mode === mode && row.runId === first.runId).slice(0, 20) : [];
+    const modeRows = latest && latest.mode === mode ? latestRows : first
+      ? entries.filter(row => row.mode === mode && row.runId === first.runId) : [];
+    const visible = modeRows.slice(0, 15);
     const candidate = saved?.mode === mode && saved ? saved : savedId === null ? visible[0] : undefined;
     const archived = candidate && !visible.some(row => row.id === candidate.id);
     const modeSelect = at('mode');
