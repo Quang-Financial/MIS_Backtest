@@ -76,10 +76,19 @@ async function reproduce(browser, width) {
     await auto.getByText('Hoàn tất · đã lưu trên thiết bị',{exact:true}).waitFor();
     await auto.getByRole('button',{name:'CAGR',exact:true}).click();
     assert.equal(await auto.getByRole('button',{name:'CAGR',exact:true}).getAttribute('aria-pressed'),'true');
-    assert.ok(await auto.locator('#results tbody tr').count()<=20);
+    const rows = await auto.locator('#results tbody tr').count();
+    assert.ok(rows>0&&rows<=20);
+    const diagnostics = await auto.locator('body').evaluate(() =>
+      [...new Set(report.all.filter(row=>row.status==='error').map(row=>row.error))]);
+    assert.deepEqual(diagnostics,[]);
+    assert.ok(await auto.locator('body').evaluate(() => report.all.some(row =>
+      row.flex.dynamic?.some(indicator=>indicator.type==='MFI'&&indicator.weight>0) &&
+      !['error','missing'].includes(row.status))));
+
     assert.equal(await auto.locator('.mis-research-grid').count(),1);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     if(process.env.MIS_V190_SCREENSHOTS){
+      await auto.locator('body').evaluate(body=>body.ownerDocument.defaultView.scrollTo(0,0));
       await page.evaluate(()=>scrollTo(0,0));
       await page.screenshot({path:process.env.MIS_V190_SCREENSHOTS+'/research-'+width+'.png',fullPage:true});
     }
