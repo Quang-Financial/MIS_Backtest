@@ -448,19 +448,28 @@ const MISOverview = (() => {
   let reportReadFailed = false;
   let reportRequest = 0;
 
-  async function readObservationReports(coin, ticket) {
+  function selectedReportRun(coin) {
+    return MISStrategy.selection(coin)?.match(/^(.+):is:[0-9]+$/)?.[1];
+  }
+
+  async function syncObservation(coin, { recalculateMarket = false } = {}) {
+    const ticket = request;
     const sequence = ++reportRequest;
-    const selected = MISStrategy.selection(coin);
-    const runId = selected?.match(/^(.+):is:[0-9]+$/)?.[1];
     try {
-      const reports = await MISStrategy.readResearchReports(coin, runId);
-      if (ticket !== request || sequence !== reportRequest) return;
-      observationReports = reports;
-      reportReadFailed = reports.unrecognized === true;
-    } catch {
-      if (ticket !== request || sequence !== reportRequest) return;
-      observationReports = {};
-      reportReadFailed = true;
+      const runId = selectedReportRun(coin);
+      const reports = await MISStrategy.readResearchReports(coin, runId).catch(() => null);
+      if (coin !== asset || ticket !== request || sequence !== reportRequest) return;
+      if (runId !== selectedReportRun(coin)) return syncObservation(coin, { recalculateMarket });
+
+      observationReports = reports ?? {};
+      reportReadFailed = !reports || reports.unrecognized === true;
+      // Resolve the mode at render time. The user can switch it during the read.
+      if (recalculateMarket && currentSnapshot) recalculate(currentSnapshot);
+      else renderConfiguration(renderCandidates());
+    } catch (error) {
+      if (coin === asset && ticket === request && sequence === reportRequest) {
+        status('Không thể đọc cấu hình: ' + error.message);
+      }
     }
   }
 
@@ -704,11 +713,7 @@ const MISOverview = (() => {
     status('Đang kiểm tra dữ liệu.');
     at('candidate-note').textContent = 'Đang đọc ứng viên đã lưu…';
     at('research-link').hidden = true;
-    const research = readObservationReports(coin, ticket).then(() => {
-      if (ticket === request) renderConfiguration(renderCandidates());
-    }).catch(error => {
-      if (ticket === request) status('Không thể đọc cấu hình: ' + error.message);
-    });
+    const research = syncObservation(coin);
     await Promise.allSettled([research, loadPrice(coin, ticket), Promise.all([
       fetchCurrentWeek(coin,ticket), coin === 'BTC' ? null : fetchCurrentWeek('BTC',ticket)
     ]).then(([sample,btcSample]) => {
@@ -833,7 +838,11 @@ const MISOverview = (() => {
   }
 
   function select(coin) {
-    if (asset === coin) { draw(); return; }
+    if (asset === coin) {
+      draw();
+      syncObservation(coin, { recalculateMarket: true });
+      return;
+    }
     asset = coin;
     observationMode = undefined;
     observationReports = {};
@@ -848,11 +857,8 @@ const MISOverview = (() => {
     else renderConfiguration(renderCandidates());
     at('mode').focus();
   });
-  window.addEventListener('mis-strategy-change', async event => {
-    if (event.detail.asset !== asset || !currentSnapshot) return;
-    const ticket = request;
-    await readObservationReports(asset, ticket);
-    if (ticket === request && currentSnapshot) recalculate(currentSnapshot);
+  window.addEventListener('mis-strategy-change', event => {
+    if (event.detail.asset === asset) syncObservation(asset, { recalculateMarket: true });
   });
   const chartInspector = MISOverviewInteraction.create({
     canvases: { price: at('chart'), mfi: at('mfi-chart'), rsi: at('rsi-chart') },
