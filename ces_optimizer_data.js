@@ -183,23 +183,80 @@ function volumeBars(bars, volume) {
   });
 }
 
-// A separate database keeps pinned research inputs away from existing reports.
-async function pinnedResearchSnapshot(coin, value) {
-  const db = await new Promise((resolve, reject) => {
-    const request = indexedDB.open('mis-research-snapshots-v1', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('snapshots');
+// Keep V1.9.0 records in a disjoint key space. V1.8.2 only reads
+// unprefixed records and can keep writing them during a rollback.
+function researchStorageKey(key) {
+  return 'v190:' + key;
+}
+
+function standaloneResearchDraft() {
+  return JSON.parse(localStorage.getItem(researchStorageKey('standalone-draft')) ?? '{}');
+}
+
+function saveStandaloneResearchDraft(draft) {
+  localStorage.setItem(researchStorageKey('standalone-draft'), JSON.stringify(draft));
+}
+
+function storageRequest(request) {
+  return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
+}
+
+async function withResearchStore(database, name, mode, operation) {
+  const request = indexedDB.open(database, 1);
+  request.onupgradeneeded = () => request.result.createObjectStore(name);
+  const db = await storageRequest(request);
   try {
-    return await new Promise((resolve, reject) => {
-      const tx = db.transaction('snapshots', value ? 'readwrite' : 'readonly');
-      const store = tx.objectStore('snapshots');
-      const request = value ? store.put(value, coin) : store.get(coin);
-      tx.oncomplete = () => resolve(request.result);
-      tx.onerror = tx.onabort = () => reject(tx.error || Error('Không thể lưu snapshot'));
+    const transaction = db.transaction(name, mode);
+    const completion = new Promise((resolve, reject) => {
+      transaction.oncomplete = resolve;
+      transaction.onabort =
+        () => reject(transaction.error ?? Error('Không thể lưu dữ liệu Research.'));
     });
-  } finally { db.close(); }
+    const result = (async () => {
+      try {
+        return await operation(transaction.objectStore(name));
+      } catch (error) {
+        try { transaction.abort(); } catch {}
+        throw error;
+      }
+    })();
+    const [value] = await Promise.all([result, completion]);
+    return value;
+  } finally {
+    db.close();
+  }
+}
+
+function withResearchReports(mode, operation) {
+  return withResearchStore('mis-reports-local-v1', 'reports', mode, operation);
+}
+
+async function readResearchRecord(store, key) {
+  const current = await storageRequest(store.get(researchStorageKey(key)));
+  return current === undefined ? storageRequest(store.get(key)) : current;
+}
+
+async function readResearchPointer(store, key, fallback) {
+  const current = await storageRequest(store.get(researchStorageKey(key)));
+  const pointer = current === undefined ? await storageRequest(store.get(key)) : current;
+  if (pointer === undefined) return fallback ? readResearchRecord(store, fallback) : undefined;
+  if (typeof pointer !== 'string' || !/^(v190:)?auto-run:.+/.test(pointer)) {
+    throw Error('Con trỏ báo cáo Research không hợp lệ.');
+  }
+  const report = await storageRequest(store.get(pointer));
+  if (report === undefined) throw Error('Không tìm thấy báo cáo Research đã lưu.');
+  return report;
+}
+
+// Frozen snapshots remain readable. New pinned inputs cannot replace an older snapshot.
+function pinnedResearchSnapshot(coin, value) {
+  return withResearchStore('mis-research-snapshots-v1', 'snapshots',
+    value === undefined ? 'readonly' : 'readwrite', store => value === undefined
+      ? readResearchRecord(store, coin)
+      : storageRequest(store.put(value, researchStorageKey(coin))));
 }
 
 async function restorePinnedResearch(coin, requestedEnd) {

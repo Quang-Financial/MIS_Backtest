@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id),day=86400000,status=s=>$('status').textContent=s,clone=x=>JSON.parse(JSON.stringify(x));
-const base=CES13.load(), names={weekly:'RSI14 tuần',daily:'RSI14 ngày',ema:'EMA20/50 tuần',fear:'Fear & Greed',base:'RSI14/SMA14 tuần'},keys=Object.keys(names), journalKey='mis-ces-lab-journal-v1';
+const base=CES13.load(), names={weekly:'RSI14 tuần',daily:'RSI14 ngày',ema:'EMA20/50 tuần',fear:'Fear & Greed',base:'RSI14/SMA14 tuần'},keys=Object.keys(names), legacyJournalKey='mis-ces-lab-journal-v1',journalKey=researchStorageKey(legacyJournalKey);
 const riskClass=v=>Math.abs(v)>40?'risk-dark':Math.abs(v)>=20?'risk-bright':Math.abs(v)>=10?'risk-orange':'negative';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const workspaceStore = window.parent !== window ? window.parent.MISStrategy : null;
@@ -8,11 +8,13 @@ $('single-pinned').hidden = !workspaceStore;
 $('single-source').hidden = !workspaceStore;
 let candidate = null;
 let runGeneration = 0;
-Object.assign(base,CESShared.common());$('threshold').value=base.threshold;$('drawdown').value=base.btcDrawdown;$('emaGate').value=base.belowEMA200?'1':'0';
+const standalone = workspaceStore ? {} : standaloneResearchDraft();
+Object.assign(base,CESShared.common(),standalone.flex);$('threshold').value=base.threshold;$('drawdown').value=base.btcDrawdown;$('emaGate').value=base.belowEMA200?'1':'0';
 let rows=CESDynamic.legacy(base);try{const x=JSON.parse(localStorage.getItem('mis-ces-dynamic-v150'));if(Array.isArray(x))rows=x}catch{};
+if (standalone.flex?.dynamic) rows=clone(standalone.flex.dynamic);
 function render(){const shares=workspaceStore?workspaceStore.normalizedWeights(rows):[]; $('params').innerHTML=rows.map((r,i)=>`<div class="paramrow"><label><input type="checkbox" data-on="${i}" ${r.enabled?'checked':''}><span><b>${esc(CESDynamic.name(r))}</b>${workspaceStore?'<small> · '+fmtWeight(shares[i])+'%</small>':''}</span></label><button data-edit="${i}" aria-label="Sửa chỉ báo">✎</button><button data-remove="${i}" aria-label="Xóa chỉ báo" class="specbtn">×</button></div>`).join('');document.querySelectorAll('[data-on]').forEach(e=>e.onchange=()=>{rows[+e.dataset.on].enabled=e.checked;try{persist()}catch(error){loadWorkspaceConfig();status(error.message)}});document.querySelectorAll('[data-edit]').forEach(e=>e.onclick=()=>edit(+e.dataset.edit));document.querySelectorAll('[data-remove]').forEach(e=>e.onclick=()=>{if(confirm('Xóa chỉ báo?')){rows.splice(+e.dataset.remove,1);try{persist()}catch(error){loadWorkspaceConfig();status(error.message)}}});update()}
 const fmtWeight = value => Number.isFinite(value) ? value.toLocaleString('vi-VN',{maximumFractionDigits:2}) : '—';
-function persist(){if(workspaceStore){const coin=$('coin').value;const state=workspaceStore.active(coin,candidate);workspaceStore.save(coin,{...state,flex:config()});return}CESShared.saveCommon({threshold:+$('threshold').value,btcDrawdown:+$('drawdown').value,belowEMA200:$('emaGate').value==='1'});localStorage.setItem('mis-ces-dynamic-v150',JSON.stringify(rows));render()}
+function persist(){if(workspaceStore){const coin=$('coin').value;const state=workspaceStore.active(coin,candidate);workspaceStore.save(coin,{...state,flex:config()});return}saveStandaloneResearchDraft({...standaloneResearchDraft(),flex:config()});render()}
 for(const id of ['threshold','drawdown','emaGate'])$(id).addEventListener('change',()=>{try{persist()}catch(e){loadWorkspaceConfig();status(e.message)}});
 function loadWorkspaceConfig(){
   if(!workspaceStore)return;
@@ -31,7 +33,7 @@ function loadWorkspaceConfig(){
   rows=clone(flex.dynamic);
   render();
 }
-function config(){const c=clone(base);c.threshold=+$('threshold').value;c.btcDrawdown=+$('drawdown').value;c.belowEMA200=$('emaGate').value==='1';if(![c.threshold,c.btcDrawdown].every(x=>x>=0&&x<=100))throw Error('Ngưỡng chung không hợp lệ');c.dynamic=clone(rows);CESDynamic.validate(c.dynamic);if(!workspaceStore)CESShared.saveCommon(c);return c}
+function config(){const c=clone(base);c.threshold=+$('threshold').value;c.btcDrawdown=+$('drawdown').value;c.belowEMA200=$('emaGate').value==='1';if(![c.threshold,c.btcDrawdown].every(x=>x>=0&&x<=100))throw Error('Ngưỡng chung không hợp lệ');c.dynamic=clone(rows);CESDynamic.validate(c.dynamic);return c}
 function update(){try{$('count').textContent=rows.filter(r=>r.enabled).length+'/'+rows.length+' bật · Trọng số '+CESDynamic.validate(rows)+' → 100'}catch(e){$('count').textContent=e.message}}
 function refreshIndicatorFields(){const t=$('ind_type').value,scalar=['RSI','ADX','Fear','MFI'].includes(t),cross=['up','down'].includes($('ind_op').value);const show=(k,on,label)=>{const e=$('ind_'+k),l=e.closest('label');l.hidden=!on;if(label)l.firstChild.textContent=label;};for(const o of $('ind_op').options)o.disabled=scalar&&['up','down'].includes(o.value);if(scalar&&cross)$('ind_op').value='le';const daily=$('ind_tf').querySelector('option[value="1D"]');
 daily.disabled=Boolean(workspaceStore)&&['RSI','RSI/SMA','Fear'].includes(t);
@@ -85,7 +87,20 @@ if (workspaceStore) {
   }
 }
 let last=null,busy=false;const fmt=(x,d=2)=>Number.isFinite(x)?x.toLocaleString('vi-VN',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';const pct=x=>Number.isFinite(x)?x.toLocaleString('vi-VN',{maximumFractionDigits:8}):'—';const tradeLabel=(x,rules)=>{const b=/^BUY_(\d+)$/.exec(x.action),t=/^TP(\d+)$/.exec(x.action);return b?'Buy_'+b[1]+' ('+pct(rules.buy[+b[1]-1].pct)+'%)':t?'TP'+t[1]+' ('+pct(rules.sell[+t[1]-1].pct)+'%)':x.action==='TP_TRAIL'?'Trailing ('+pct(100-rules.sell.reduce((s,r)=>s+r.pct,0))+'%)':x.action};function summary(c){if(c.dynamic)return c.dynamic.map(r=>CESDynamic.name(r)+ (r.enabled?"":" (tắt)")).join(" · ");return keys.map(k=>{const r=c.indicators[k];return names[k]+': '+(!r.enabled?'tắt':r.points?(r.hard?'≤ '+r.hardMax:'điểm tuyến tính') :r.weeks+' tuần')}).join(' · ')}
-function readJournal(){try{return JSON.parse(localStorage.getItem(journalKey)||'[]')}catch{return []}}function journal(){const rows=readJournal();$('journal').innerHTML=rows.length?rows.map((r,i)=>`<article><b>${esc(r.coin)} · CES-${esc(r.mode)} · ROI ${fmt(r.roi)}%</b><p>${esc(r.from)} → ${esc(r.to)} · MDD ${fmt(r.mdd)}% · Mua ${r.buyCount}</p><small>${esc(summary(r.flex))}</small><br><small>CES ≥ ${r.flex.threshold}; BTC DD ≥ ${r.flex.btcDrawdown}%</small><br><small>${r.rules?esc(CESRules.summary(r.rules)):"Quy tắc mặc định cũ"}</small><p><button data-del="${i}">Xóa</button></p></article>`).join(''):'Chưa có lần chạy được lưu.';document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{if(confirm('Xóa lần chạy này?')){const a=readJournal();a.splice(+b.dataset.del,1);localStorage.setItem(journalKey,JSON.stringify(a));journal()}})}journal();
+function readJournal(key) {
+  const value = JSON.parse(localStorage.getItem(key) ?? '[]');
+  if (!Array.isArray(value)) throw Error('Nhật ký không hợp lệ.');
+  return value;
+}
+function visibleJournal() {
+  try {
+    return [...readJournal(journalKey).map((entry,index)=>({entry,index})),
+      ...readJournal(legacyJournalKey).map(entry=>({entry,index:null}))];
+  } catch (error) {
+    status(error.message);
+    return [];
+  }
+}function journal(){const rows=visibleJournal();$('journal').innerHTML=rows.length?rows.map(({entry:r,index})=>`<article><b>${esc(r.coin)} · CES-${esc(r.mode)} · ROI ${fmt(r.roi)}%</b><p>${esc(r.from)} → ${esc(r.to)} · MDD ${fmt(r.mdd)}% · Mua ${r.buyCount}</p><small>${esc(summary(r.flex))}</small><br><small>CES ≥ ${r.flex.threshold}; BTC DD ≥ ${r.flex.btcDrawdown}%</small><br><small>${r.rules?esc(CESRules.summary(r.rules)):"Quy tắc mặc định cũ"}</small>${index===null?'':`<p><button data-del="${index}">Xóa</button></p>`}</article>`).join(''):'Chưa có lần chạy được lưu.';document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{if(confirm('Xóa lần chạy này?')){const a=readJournal(journalKey);a.splice(+b.dataset.del,1);localStorage.setItem(journalKey,JSON.stringify(a));journal()}})}journal();
 $('save').onclick=()=>{if(!last)return;try{const a=readJournal();a.unshift(last);localStorage.setItem(journalKey,JSON.stringify(a));$('save').disabled=true;journal();status('Đã lưu vào nhật ký.')}catch(e){status('Không lưu được: '+e.message)}};
 $('run').onclick=async()=>{if(busy)return;const generation=++runGeneration;busy=true;last=null;$('save').disabled=true;$('run').disabled=true;$('results').textContent='';try{const flex=workspaceStore?window.parent.CESAuto.lock(config()):config(),coin=$('coin').value,mode=$('mode').value,capital=+$('capital').value,fee=+$('fee').value,slippage=+$('slip').value,from=$('from').value,to=$('to').value,f=Date.parse(from+'T00:00:00Z'),t=Date.parse(to+'T00:00:00Z');if(!(f<t&&capital>0&&fee>=0&&fee<100&&slippage>=0&&slippage<100))throw Error('Ngày/vốn/phí không hợp lệ');const rules=CESRules.get(mode);
 const usesPinned = workspaceStore && $('usePinned').checked;

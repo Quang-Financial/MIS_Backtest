@@ -75,6 +75,7 @@ test('missing, rejected and legacy runs leave distinct storage evidence', () => 
   const { storage, strategy } = setup();
   const root = 'mis-strategy-v181:run:';
   const btc = root + 'BTC:';
+  const newBtc = 'mis-strategy-v190:run:BTC:';
   const { flex, rules } = strategy.read('BTC');
   const eligible = { flex, rules: rules.A, status: 'pass', oosStatus: 'Đạt giới hạn',
     trades: [{ date: '2020-01-01', action: 'BUY', price: 3, qty: 1 }] };
@@ -88,7 +89,7 @@ test('missing, rejected and legacy runs leave distinct storage evidence', () => 
 
   strategy.record({ ...report, provenance: { runId: 'rejected' },
     results: [{ ...eligible, status: 'MAE', oosStatus: 'Không đạt' }] });
-  assert.equal(JSON.parse(storage.getItem(btc + 'A:rejected')).rows.length, 0);
+  assert.equal(JSON.parse(storage.getItem(newBtc + 'A:rejected')).rows.length, 0);
   assert.equal(strategy.candidates('BTC').length, 0);
 
   storage.setItem(btc + 'A:legacy', JSON.stringify({ recordedAt: 0, rows: [{ id: 'legacy:0',
@@ -129,4 +130,30 @@ test('active copy excludes legacy daily RSI, upgrades Fear frame and rejects MFI
   const mfi = { type:'MFI',tf:'1W',p:14,q:20,s:9,window:1,limit:20,op:'le',weight:15,enabled:true };
   assert.deepEqual(Array.from(strategy.normalizedWeights([other,mfi])), [85,15]);
   assert.throws(() => strategy.normalizedWeights([other,{...mfi,weight:16}]), /15%/);
+});
+
+
+test('draft copy-on-write retains divergent V1.8.2 data and keeps modern selection tied to its revision', () => {
+  const { storage, strategy } = setup();
+  const legacy = strategy.read('BTC');
+  const legacyRaw = JSON.stringify(legacy);
+  storage.setItem('mis-strategy-v181:BTC', legacyRaw);
+  storage.setItem('mis-v181-observation:BTC', 'legacy-choice');
+  assert.equal(strategy.selection('BTC'), 'legacy-choice');
+  assert.equal(storage.getItem('mis-strategy-v190:BTC'), null);
+  const originalSet = storage.setItem;
+  storage.setItem = () => { throw Error('Quota exceeded'); };
+  assert.throws(() => strategy.save('BTC', strategy.active('BTC')), /Quota/);
+  assert.equal(strategy.selection('BTC'), 'legacy-choice');
+  assert.equal(storage.getItem('mis-strategy-v181:BTC'), legacyRaw);
+  storage.setItem = originalSet;
+  const modern = strategy.save('BTC', strategy.active('BTC'));
+  assert.equal(strategy.selection('BTC'), '');
+  strategy.select('BTC', 'v190-choice');
+  assert.equal(strategy.selection('BTC'), 'v190-choice');
+  const divergent = JSON.stringify({...legacy, revision:'legacy-rollback-edit'});
+  storage.setItem('mis-strategy-v181:BTC', divergent);
+  assert.equal(strategy.read('BTC').revision, modern.revision);
+  assert.equal(storage.getItem('mis-v181-observation:BTC'), 'legacy-choice');
+  assert.equal(storage.getItem('mis-strategy-v181:BTC'), divergent);
 });

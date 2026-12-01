@@ -6,7 +6,7 @@ const fmt=x=>Number.isFinite(x)?x.toLocaleString('vi-VN',{maximumFractionDigits:
 const revision = assetRevision;
 const isCurrentAsset = () => revision === assetRevision;
 const runStatus = message => { if (isCurrentAsset()) status(message); };
-busy=true;stopped=false;report=null;selectedResearchCandidate=undefined;$('run').disabled=true;$('stop').disabled=false;document.querySelectorAll('[data-export]').forEach(x=>x.disabled=true);$('researchAudit').replaceChildren();$('candidate-details').replaceChildren();$('exportSize').textContent='';$('results').textContent='';$('summary').textContent='';$('rank-objectives').hidden=true;$('progress').value=0;try{const coin=$('coin').value,mode=$('mode').value,from=$('from').value,to=$('to').value,f=Date.parse(from+'T00:00:00Z'),t=Date.parse(to+'T00:00:00Z'),capital=+$('capital').value,fee=+$('fee').value,slippage=+$('slip').value,mdd=+$('mdd').value,mae=+$('mae').value,goal=$('goal').value,n=+$('count').value;if(!(f<t&&capital>0&&fee>=0&&fee<100&&slippage>=0&&slippage<100&&mdd>=0&&mdd<=100&&mae>=0&&mae<=100))throw Error('Kiểm tra ngày, vốn, phí và giới hạn rủi ro');const research=$("research").value;if(research==='grid'&&mode!=='A')throw Error('RA01 Sensitivity chỉ hỗ trợ CES-A');const shared=workspace?.read(coin);const originalBase=research==='grid'?CESLibrary.RA01.flex:imported?.flex||shared?.flex||CESShared.load();const base=CESAuto.lock(workspace?workspace.activeFlex(originalBase):originalBase);let saved={};try{saved=JSON.parse(localStorage.getItem('mis-ces-trading-rules-v139')||'{}')}catch{}const rules=(research==='grid'?CESLibrary.RA01.rules:imported?.rules)||shared?.rules[mode]||saved[mode]||{buy:mode==='A'?[{drop:0,pct:100}]:[{drop:0,pct:30},{drop:10,pct:30},{drop:20,pct:40}],sell:[{gain:100,pct:25},{gain:200,pct:40}],trail:15};MISCES.validateRules(rules);const usePinned=$('usePinned').checked;
+busy=true;stopped=false;report=null;selectedResearchCandidate=undefined;$('run').disabled=true;$('stop').disabled=false;document.querySelectorAll('[data-export]').forEach(x=>x.disabled=true);$('researchAudit').replaceChildren();$('candidate-details').replaceChildren();$('exportSize').textContent='';$('results').textContent='';$('summary').textContent='';$('rank-objectives').hidden=true;$('progress').value=0;try{const coin=$('coin').value,mode=$('mode').value,from=$('from').value,to=$('to').value,f=Date.parse(from+'T00:00:00Z'),t=Date.parse(to+'T00:00:00Z'),capital=+$('capital').value,fee=+$('fee').value,slippage=+$('slip').value,mdd=+$('mdd').value,mae=+$('mae').value,goal=$('goal').value,n=+$('count').value;if(!(f<t&&capital>0&&fee>=0&&fee<100&&slippage>=0&&slippage<100&&mdd>=0&&mdd<=100&&mae>=0&&mae<=100))throw Error('Kiểm tra ngày, vốn, phí và giới hạn rủi ro');const research=$("research").value;if(research==='grid'&&mode!=='A')throw Error('RA01 Sensitivity chỉ hỗ trợ CES-A');const shared=workspace?.read(coin) ?? standaloneResearchDraft();const originalBase=research==='grid'?CESLibrary.RA01.flex:imported?.flex||shared?.flex||CESShared.load();const base=CESAuto.lock(workspace?workspace.activeFlex(originalBase):originalBase);let saved={};try{saved=JSON.parse(localStorage.getItem('mis-ces-trading-rules-v139')||'{}')}catch{}const rules=(research==='grid'?CESLibrary.RA01.rules:imported?.rules)||shared?.rules?.[mode]||saved[mode]||{buy:mode==='A'?[{drop:0,pct:100}]:[{drop:0,pct:30},{drop:10,pct:30},{drop:20,pct:40}],sell:[{gain:100,pct:25},{gain:200,pct:40}],trail:15};MISCES.validateRules(rules);const usePinned=$('usePinned').checked;
 const splitInput = $('split').value;
 const split = Date.parse(splitInput + 'T00:00:00Z');
 if (!Number.isFinite(split) || split <= f + day || split >= t - day) throw Error('Mốc ngoài mẫu phải nằm trong khoảng test');
@@ -123,12 +123,8 @@ function renderAuto(){const {results,selected,done,noTrade,rejected,onlyMDD,only
       apply.onclick = () => {
         if (workspace) { openSingle(row, index); return; }
         if (!confirm('Cập nhật cấu hình dùng chung Optimizer và Live Monitor?')) return;
-        CESShared.saveCommon(row.flex);
-        localStorage.setItem('mis-ces-dynamic-v150', JSON.stringify(row.flex.dynamic));
-        let rules = {};
-        try { rules = JSON.parse(localStorage.getItem('mis-ces-trading-rules-v139') || '{}'); } catch {}
-        rules[mode] = row.rules;
-        localStorage.setItem('mis-ces-trading-rules-v139', JSON.stringify(rules));
+        const draft = standaloneResearchDraft();
+        saveStandaloneResearchDraft({ ...draft, flex: row.flex, rules: { ...draft.rules, [mode]: row.rules } });
         location.href = 'ces_optimizer.html?v=1641';
       };
       if (workspace) {
@@ -157,41 +153,22 @@ if (workspace && selectedResearchCandidate) {
 document.querySelectorAll('[data-export]').forEach(x=>x.disabled=false);$('exportSize').textContent='Chọn loại báo cáo để xem dung lượng trước khi tải.';$('progress').value=report.partial?100*done/n:100;status(report.partial?'Đã dừng · kết quả một phần':'Hoàn tất nghiên cứu')}
 async function autoStore(value) {
   const coin = value?.coin ?? $('coin').value;
-  const db = await new Promise((resolve, reject) => {
-    const request = indexedDB.open('mis-reports-local-v1', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('reports');
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+  return withResearchReports(value === undefined ? 'readonly' : 'readwrite', async store => {
+    if (value === undefined) {
+      if (!workspace) return readResearchRecord(store, 'auto-latest');
+      const saved = await readResearchPointer(store, 'auto-asset:' + coin, 'auto-latest');
+      return saved?.coin === coin ? saved : undefined;
+    }
+    if (!workspace) {
+      store.put(value, researchStorageKey('auto-latest'));
+      return;
+    }
+    const version = researchStorageKey('auto-run:' + value.provenance.runId);
+    // The report and both pointers commit together. Duplicate IDs abort all three.
+    await storageRequest(store.add(value, version));
+    store.put(version, researchStorageKey('auto-asset:' + coin));
+    store.put(version, researchStorageKey('auto-mode:' + coin + ':' + value.mode));
   });
-  try {
-    return await new Promise((resolve, reject) => {
-      const tx = db.transaction('reports', value === undefined ? 'readonly' : 'readwrite');
-      const storage = tx.objectStore('reports');
-      let result;
-      if (!workspace) {
-        const request = value === undefined ? storage.get('auto-latest') : storage.put(value, 'auto-latest');
-        request.onsuccess = () => { result = request.result; };
-      } else if (value) {
-        const version = 'auto-run:' + value.provenance.runId;
-        storage.add(value, version);
-        storage.put(version, 'auto-asset:' + coin);
-        storage.put(version, 'auto-mode:' + coin + ':' + value.mode);
-      } else {
-        const pointer = storage.get('auto-asset:' + coin);
-        pointer.onsuccess = () => {
-          const reportRequest = storage.get(pointer.result ?? 'auto-latest');
-          reportRequest.onsuccess = () => {
-            if (reportRequest.result?.coin === coin) result = reportRequest.result;
-          };
-        };
-      }
-      tx.oncomplete = () => resolve(result);
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error || Error('Lưu bị hủy'));
-    });
-  } finally {
-    db.close();
-  }
 }
 
 if (workspace) {

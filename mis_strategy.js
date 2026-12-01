@@ -1,6 +1,26 @@
 (function (root) {
   'use strict';
-  const key = 'mis-strategy-v181';
+  const key = 'mis-strategy-v190';
+  const legacyKey = 'mis-strategy-v181';
+  const draftKey = asset => key + ':' + asset;
+  const selectionKey = asset => 'mis-v190-observation:' + asset;
+
+  function selection(asset) {
+    const draft = localStorage.getItem(draftKey(asset));
+    const revision = draft === null ? null : JSON.parse(draft).revision;
+    const value = localStorage.getItem(selectionKey(asset));
+    if (value !== null) {
+      const saved = JSON.parse(value);
+      return saved.revision === revision ? saved.id : '';
+    }
+    return draft === null ? localStorage.getItem('mis-v181-observation:' + asset) : '';
+  }
+
+  function select(asset, id) {
+    const draft = localStorage.getItem(draftKey(asset));
+    const revision = draft === null ? null : JSON.parse(draft).revision;
+    localStorage.setItem(selectionKey(asset), JSON.stringify({ revision, id }));
+  }
   const copy = value => structuredClone(value);
 
   function normalizedWeights(rows) {
@@ -34,7 +54,8 @@
   }
 
   function read(asset) {
-    const stored = JSON.parse(localStorage.getItem(key + ':' + asset) || 'null');
+    const stored = JSON.parse(localStorage.getItem(draftKey(asset)) ??
+      localStorage.getItem(legacyKey + ':' + asset) ?? 'null');
     if (stored) return stored;
     const legacyRules = JSON.parse(localStorage.getItem('mis-ces-trading-rules-v139') || '{}') || {};
     return {
@@ -78,8 +99,9 @@
     }
     const rules = Object.fromEntries(['A', 'B'].map(mode => [mode, rulesFor(mode, draft.rules[mode]).rules]));
     const state = { schema: 1, revision: crypto.randomUUID(), flex, rules };
-    localStorage.setItem(key + ':' + asset, JSON.stringify(state));
-    localStorage.setItem('mis-v181-observation:' + asset, '');
+    // A single atomic write commits the draft. A selection from an older
+    // revision becomes inactive without any write to a V1.8.2 key.
+    localStorage.setItem(draftKey(asset), JSON.stringify(state));
     const host = window.parent;
     host.dispatchEvent(new host.CustomEvent('mis-strategy-change', { detail: { asset } }));
     return state;
@@ -153,30 +175,12 @@
   }
 
   async function readResearchReports(coin, selectedRun = null) {
-    const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('mis-reports-local-v1');
-      let absent = false;
-      request.onupgradeneeded = () => {
-        absent = true;
-        request.transaction.abort();
-      };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => absent ? resolve(null) : reject(request.error);
-    });
-    if (!db) return {};
-    try {
-      if (!db.objectStoreNames.contains('reports')) throw Error('Kho báo cáo không được nhận diện.');
-      const tx = db.transaction('reports', 'readonly');
-      const store = tx.objectStore('reports');
-      const read = key => new Promise((resolve, reject) => {
-        const request = store.get(key);
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
-      const latestPromise = read('auto-asset:' + coin).then(key => read(key ?? 'auto-latest'));
+    return withResearchReports('readonly', async store => {
+      const latestPromise = readResearchPointer(store, 'auto-asset:' + coin, 'auto-latest');
+      const selectedPromise = selectedRun ? readResearchRecord(store, 'auto-run:' + selectedRun) : undefined;
       const [latest, selected, ...modeReports] = await Promise.all([
-        latestPromise, selectedRun ? read('auto-run:' + selectedRun) : undefined,
-        ...['A','B'].map(mode => read('auto-mode:' + coin + ':' + mode).then(pointer => pointer ? read(pointer) : undefined))
+        latestPromise, selectedPromise,
+        ...['A','B'].map(mode => readResearchPointer(store, 'auto-mode:' + coin + ':' + mode))
       ]);
       const compatible = report => report?.coin === coin && !report.partial && typeof report.provenance?.runId === 'string' &&
         Array.isArray(report.results) && ['A', 'B'].includes(report.mode);
@@ -186,14 +190,21 @@
         byMode: Object.fromEntries(modeReports.filter(compatible).map(report=>[report.mode,report])),
         unrecognized: Boolean(latest && !compatible(latest)),
       };
-    } finally {
-      db.close();
-    }
+    });
   }
 
   function candidateInventory(asset) {
-    const prefix = runPrefix(asset);
-    const runs = Object.keys(localStorage).filter(id => id.startsWith(prefix)).map(id => {
+    const runIds = new Set();
+    const keys = Object.keys(localStorage);
+    const runs = [key, legacyKey].flatMap(prefix => {
+      const assetPrefix = prefix + ':run:' + asset + ':';
+      return keys.filter(id => id.startsWith(assetPrefix)).filter(id => {
+        const suffix = id.slice(assetPrefix.length);
+        if (runIds.has(suffix)) return false;
+        runIds.add(suffix);
+        return true;
+      });
+    }).map(id => {
       const run = JSON.parse(localStorage.getItem(id));
       if (!Array.isArray(run?.rows)) throw Error('Bản ghi xếp hạng chưa được nhận diện.');
       return run;
@@ -212,5 +223,5 @@
     return { ...state, flex: candidate.flex, rules: { ...state.rules, [candidate.mode]: candidate.rules } };
   }
 
-  root.MISStrategy = { normalizedWeights, rulesFor, read, save, model, record, candidates, candidateInventory, ranked, eligibleInSample, observationRows, readResearchReports, active, activeFlex, ranking, candidateId, viewGoal, setViewGoal, viewGoals };
+  root.MISStrategy = { normalizedWeights, rulesFor, read, save, model, record, candidates, candidateInventory, ranked, eligibleInSample, selection, select, observationRows, readResearchReports, active, activeFlex, ranking, candidateId, viewGoal, setViewGoal, viewGoals };
 })(globalThis);

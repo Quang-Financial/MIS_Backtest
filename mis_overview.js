@@ -17,7 +17,6 @@ const MISOverview = (() => {
   let asset;
   let request = 0;
   let signalRequest = 0;
-  const selectionKey = coin => 'mis-v181-observation:' + coin;
   let dailyBars = [];
   let volumeByTime = new Map();
   let observations = new Map();
@@ -451,7 +450,7 @@ const MISOverview = (() => {
 
   async function readObservationReports(coin, ticket) {
     const sequence = ++reportRequest;
-    const selected = localStorage.getItem(selectionKey(coin));
+    const selected = MISStrategy.selection(coin);
     const runId = selected?.match(/^(.+):is:[0-9]+$/)?.[1];
     try {
       const reports = await MISStrategy.readResearchReports(coin, runId);
@@ -485,7 +484,7 @@ const MISOverview = (() => {
     const { byMode = {} } = observationReports;
     const sourceReports = [...new Set([latest,selected,...Object.values(byMode)].filter(Boolean))];
     const allSavedRows = sourceReports.flatMap(report => MISStrategy.observationRows(report, true));
-    const savedId = localStorage.getItem(selectionKey(coin));
+    const savedId = MISStrategy.selection(coin);
     const saved = [...allSavedRows, ...entries].find(row => row.id === savedId);
     const modes = [...new Set([...(latest ? [latest.mode] : []), ...entries.map(row => row.mode),
       ...(saved ? [saved.mode] : [])])];
@@ -520,7 +519,7 @@ const MISOverview = (() => {
       button.title = candidateTitle(row) + ' · Run ' + row.runId;
       button.addEventListener('click', () => {
         if (asset !== coin) return;
-        localStorage.setItem(selectionKey(coin), row.id);
+        MISStrategy.select(coin, row.id);
         if (currentSnapshot) recalculate(currentSnapshot);
         else renderConfiguration(renderCandidates());
         document.querySelector('.overview-ranked [aria-pressed="true"]')?.focus();
@@ -544,7 +543,7 @@ const MISOverview = (() => {
       : 'Không có ứng viên hợp lệ.' + missingSelection + (runCount || latest
         ? ' Có lượt đã lưu, nhưng không có ứng viên đủ điều kiện để hiển thị.'
         : ' Chưa có lượt trong bảng xếp hạng đã lưu của trình duyệt này.');
-    if (candidate && savedId === null) localStorage.setItem(selectionKey(coin), candidate.id);
+    if (candidate && savedId === null) MISStrategy.select(coin, candidate.id);
     return candidate;
   }
 
