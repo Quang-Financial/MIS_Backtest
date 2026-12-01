@@ -86,6 +86,7 @@ const MISOverview = (() => {
     const displayFear = settings.fear ? MISOverviewChartData.alignFear(visible.filter(bar => !bar.provisional), observations) : [];
     const lastFear = displayFear.at(-1);
     if (settings.fear && hasLive) displayFear.push(null);
+    settings.rsi = settings.rsi && timeframe !== 'D';
     chart = { bars: visible, settings, timeframe,
       ema: displayEMA,
       fear: displayFear,
@@ -120,6 +121,95 @@ const MISOverview = (() => {
     draw();
   }
 
+  let liveBasis;
+  let marketQuote;
+  let weeklyMarket;
+  let liveExpiry;
+  let confirmedEntry;
+
+  async function fetchCurrentWeek(coin, ticket) {
+    const query = new URLSearchParams({ instId: coin + '-USDT', bar: '1Wutc', limit: '2' });
+    const response = await fetch('https://www.okx.com/api/v5/market/candles?' + query,
+      { signal:AbortSignal.timeout(10000),cache:'no-store' });
+    if (!response.ok || ticket !== request) return null;
+    const body = await response.json();
+    if (body.code !== '0' || !Array.isArray(body.data)) return null;
+    const asOf = Date.now();
+    const bar = body.data?.map(row => MISOverviewLiveData.parse(row,'W'))
+      .find(row => MISOverviewLiveData.isCurrent(row,'W',asOf));
+    return bar && { bar: { ...bar, volumeSource: 'OKX ' + coin + '/USDT' }, asOf };
+  }
+
+  function renderWeekComparison(confirmed, current) {
+    const comparison = at('week-comparison');
+    const currentByName = new Map((current?.details ?? []).map(row => [row.name, row.a]));
+    const before = new Map((confirmed?.details ?? []).filter(row => row.enabled).map(row => [row.name, row.a]));
+    comparison.replaceChildren();
+    for (const [name, previous] of before) {
+      const value = currentByName.get(name);
+      const change = Number.isFinite(value) && Number.isFinite(previous) ? value - previous : null;
+      const row = element('tr');
+      const heading = element('th', name);
+      heading.scope = 'row';
+      row.append(heading, ...[previous,value,change].map(number =>
+        element('td', Number.isFinite(number) ? format(number) : '—')));
+      comparison.append(row);
+    }
+  }
+
+  function updateProvisional() {
+    clearTimeout(liveExpiry);
+    const basis = liveBasis;
+    const market = weeklyMarket;
+    const now = Date.now();
+    const fresh = value => Number.isFinite(value) && value <= now && now - value <= 300000;
+    const streamed = liveSample?.asset === asset && liveSample.frame === 'W' &&
+      ['live','fallback'].includes(liveSample.state) && liveSample.bar
+      ? { bar: { ...liveSample.bar, volumeSource: 'OKX ' + asset + '/USDT' }, asOf: liveSample.updatedAt } : null;
+    const disabledStream = liveSample?.frame === 'W' && ['closed','stale'].includes(liveSample.state);
+    const liveAsset = streamed ?? (disabledStream ? null : market?.asset);
+    const liveBtc = asset === 'BTC' ? liveAsset : market?.btc;
+    const sentiment = MISV190Data.weeklyFear(basis?.snapshot.observedRows ?? [], now, true);
+    let signal;
+    let decision = { state: 'missing' };
+    if (basis && !basis.historical && overviewActive && navigator.onLine &&
+        liveAsset && liveBtc && fresh(liveAsset.asOf) && fresh(liveBtc.asOf) &&
+        fresh(marketQuote?.asOf) && liveAsset.bar.t === MISV190Data.weekStart(now) &&
+        liveBtc.bar.t === liveAsset.bar.t) {
+      const { a, b, fear } = basis.snapshot;
+      try {
+        const result = CESDynamic.signals(a,b,fear,{flex:basis.flex, threshold:basis.flex.threshold,
+          provisional:{asset:liveAsset.bar,btc:liveBtc.bar,asOf:now}});
+        signal = result.signals.get(now);
+        decision = MISV190Data.liveDecision({signal,now,rules:basis.rules,
+          market:{consistent:marketQuote.price>=liveAsset.bar.l&&marketQuote.price<=liveAsset.bar.h,quoteAt:marketQuote.asOf,candleAt:Math.min(liveAsset.asOf,liveBtc.asOf),
+            price:marketQuote.price,complete:true}});
+      } catch {
+        decision = { state: 'missing' };
+      }
+      liveExpiry = setTimeout(updateProvisional, Math.max(1,
+        Math.min(marketQuote.asOf,liveAsset.asOf,liveBtc.asOf)+300001-now));
+    }
+    at('live-ces').textContent = (Number.isFinite(signal?.score) ? format(signal.score) : '—') + ' / 100';
+    const coverage = 'F&G ' + sentiment.count + '/' + sentiment.expected + ' ngày' +
+      ' · Nến ' + (liveAsset ? utc(liveAsset.asOf) : '—') + ' · Giá ' +
+      (marketQuote ? utc(marketQuote.asOf) : '—');
+    at('live-coverage').textContent = coverage +
+      (decision.state === 'missing' ? ' · Chưa đủ dữ liệu Live đã xác minh.' : '');
+    renderWeekComparison(confirmedEntry,signal);
+    if (decision.state === 'conditional') {
+      showDecision('BUY – ĐỀ XUẤT MUA · Live – nến tuần chưa đóng. Chỉ khi chưa có vị thế.');
+      at('next').textContent = 'Buy 1 có điều kiện';
+      at('allocation').textContent = metric(decision.pct);
+    } else if (basis && confirmedEntry) {
+      renderSignal(confirmedEntry.time, confirmedEntry.signal, basis.flex, basis.snapshot.end, basis.adjusted);
+      at('next').textContent = '—';
+      at('allocation').textContent = '—';
+    } else if (at('decision').dataset.state === 'buy – đề xuất mua') {
+      showDecision('WAIT · Thiếu dữ liệu Live đã xác minh.');
+    }
+  }
+
   function onLive(sample) {
     const redraw = !liveSample || liveSample.bar !== sample.bar;
     liveSample = sample;
@@ -130,6 +220,7 @@ const MISOverview = (() => {
     at('live-updated').textContent = sample.updatedAt ?
       'Cập nhật ' + new Date(sample.updatedAt).toISOString().slice(0, 19).replace('T', ' ') + ' UTC' : '';
     if (redraw) updateChart();
+    updateProvisional();
   }
 
   function syncLive() {
@@ -346,7 +437,7 @@ const MISOverview = (() => {
   }
 
   function candidateTitle(candidate) {
-    return candidate ? 'Top ' + candidate.rank + ' – CES-' + candidate.mode : 'Cấu hình đang soạn';
+    return candidate ? (candidate.rank ? 'Top ' + candidate.rank + ' – ' : '') + 'CES-' + candidate.mode + (candidate.historical ? ' · Lịch sử' : '') : 'Cấu hình đang soạn';
   }
 
   function metric(value) {
@@ -391,18 +482,22 @@ const MISOverview = (() => {
     }
     const { entries, runCount } = inventory;
     const { latest, selected } = observationReports;
-    const latestRows = latest ? MISStrategy.observationRows(latest) : [];
-    const selectedRows = selected && selected.provenance.runId !== latest?.provenance.runId
-      ? MISStrategy.observationRows(selected) : [];
+    const { byMode = {} } = observationReports;
+    const sourceReports = [...new Set([latest,selected,...Object.values(byMode)].filter(Boolean))];
+    const allSavedRows = sourceReports.flatMap(report => MISStrategy.observationRows(report, true));
     const savedId = localStorage.getItem(selectionKey(coin));
-    const saved = [...latestRows, ...selectedRows, ...entries].find(row => row.id === savedId);
+    const saved = [...allSavedRows, ...entries].find(row => row.id === savedId);
     const modes = [...new Set([...(latest ? [latest.mode] : []), ...entries.map(row => row.mode),
       ...(saved ? [saved.mode] : [])])];
     const mode = observationMode ?? saved?.mode ?? modes[0];
     const first = entries.find(row => row.mode === mode);
-    const modeRows = latest && latest.mode === mode ? latestRows : first
+    const report = latest?.mode === mode ? latest : byMode[mode] ?? (selected?.mode === mode ? selected : undefined);
+    const modeRows = report ? MISStrategy.observationRows(report) : first
       ? entries.filter(row => row.mode === mode && row.runId === first.runId) : [];
     const visible = modeRows.slice(0, 15);
+    const ranked = report ? MISStrategy.ranking(report) : null;
+    at('ranking-label').textContent = 'Top 15' + (ranked ? ' · Theo ' + ranked.goal.toUpperCase() : '');
+    at('ranking-coverage').textContent = ranked?.missing ? ranked.missing + ' ứng viên thiếu chỉ số.' : '';
     const candidate = saved?.mode === mode && saved ? saved : savedId === null ? visible[0] : undefined;
     const archived = candidate && !visible.some(row => row.id === candidate.id);
     const modeSelect = at('mode');
@@ -439,7 +534,7 @@ const MISOverview = (() => {
     at('archived').hidden = !archived;
     const missingSelection = savedId && !saved ? ' Cấu hình đã chọn không còn khả dụng.' : '';
     at('research-link').hidden = visible.length > 0;
-    const count = latest && latest.mode === mode ? visible.length + '/' + MISStrategy.eligibleInSample(latest).length
+    const count = report ? visible.length + '/' + MISStrategy.eligibleInSample(report).length
       : String(visible.length);
     at('candidate-note').textContent = visible.length
       ? count + ' ứng viên hợp lệ đang hiển thị.' + missingSelection +
@@ -469,7 +564,8 @@ const MISOverview = (() => {
   }
 
   function renderConfiguration(candidate) {
-    const state = MISStrategy.model(asset, candidate);
+    const historical = Boolean(candidate && (candidate.historical ?? !candidate.flex?.indicatorSchema));
+    const state = historical ? MISStrategy.model(asset,candidate) : MISStrategy.active(asset,candidate);
     const title = candidate && !at('archived').hidden
       ? 'Cấu hình đã lưu – CES-' + candidate.mode : candidateTitle(candidate);
     at('selected-title').textContent = title;
@@ -479,7 +575,8 @@ const MISOverview = (() => {
     at('kpis').hidden = !candidate;
     const weights = MISStrategy.normalizedWeights(state.flex.dynamic);
     const legacyFrames = { weekly: '1W', daily: '1D', fear: '1D', ema: '1W', base: '1W' };
-    at('weights').replaceChildren(...state.flex.dynamic.flatMap((row, i) => row.enabled
+    at('weights').replaceChildren(...state.flex.dynamic.flatMap((row, i) => row.enabled && !(historical && row.type === 'legacy' && row.id === 'daily') &&
+      !(historical && ['RSI','RSI/SMA'].includes(row.type) && row.tf === '1D')
       ? [element('li', CESDynamic.name(row) + ' · ' + (row.type === 'legacy' ? legacyFrames[row.id] + ' · ' : '') + metric(weights[i]))] : []));
     at('weight-total').textContent = '(Tổng trọng số: ' + metric(weights.reduce((sum, weight) => sum + weight, 0)) + ')';
     at('rules').replaceChildren();
@@ -498,7 +595,7 @@ const MISOverview = (() => {
     }));
     const period = candidate.inSample?.length === 2 ? candidate.inSample.join('–') : 'Chưa lưu ngày trong mẫu';
     const full = candidate.from && candidate.to ? candidate.from + '–' + candidate.to : null;
-    at('config-summary').textContent = 'Trong mẫu · ' + period + (full && full !== period ? ' · Backtest ' + full : '') + ' · Run ' + candidate.runId.slice(0, 8);
+    at('config-summary').textContent = (historical ? 'Lịch sử · Kết quả gốc, cần chạy lại cho V1.9.0. ' : '') + 'Trong mẫu · ' + period + (full && full !== period ? ' · Backtest ' + full : '') + ' · Run ' + candidate.runId.slice(0, 8);
     const { rules, trailingAllocation } = MISStrategy.rulesFor(candidate.mode, state.rules[candidate.mode]);
     const buy = rules.buy.map((leg, i) => [
       'Buy ' + (i + 1) + (i === 0 ? ' (Đủ điều kiện)' : ' (−' + metric(leg.drop) + ')'), metric(leg.pct),
@@ -589,6 +686,8 @@ const MISOverview = (() => {
       const time = Number(row?.ts);
       if (ticket === request && price > 0 && Number.isFinite(time) && time > 0 && time <= Date.now() &&
           Date.now() - time <= 15 * 60000) {
+        marketQuote = {price,asOf:time};
+        updateProvisional();
         at('price').textContent = format(price) + ' USDT';
         at('price-time').textContent = 'OKX · ' + utc(time);
       }
@@ -611,7 +710,13 @@ const MISOverview = (() => {
     }).catch(error => {
       if (ticket === request) status('Không thể đọc cấu hình: ' + error.message);
     });
-    await Promise.allSettled([research, loadPrice(coin, ticket), (async () => {
+    await Promise.allSettled([research, loadPrice(coin, ticket), Promise.all([
+      fetchCurrentWeek(coin,ticket), coin === 'BTC' ? null : fetchCurrentWeek('BTC',ticket)
+    ]).then(([sample,btcSample]) => {
+      if (ticket !== request) return;
+      weeklyMarket = { asset: sample, btc: btcSample };
+      updateProvisional();
+    }), (async () => {
       try {
         const volumes = new Map();
         const bars = await fullDaily(coin, volumes);
@@ -620,8 +725,8 @@ const MISOverview = (() => {
         volumeByTime = volumes;
         updateChart();
         zoneFor(bars);
-        const observedFear = new Map();
-        const fearPromise = fearDaily(observedFear).catch(() => new Map()).then(values => {
+        const observedFear = new Map(), observedRows = [];
+        const fearPromise = fearDaily(observedFear, true, observedRows).catch(() => new Map()).then(values => {
           if (ticket === request) {
             observations = observedFear;
             updateChart();
@@ -632,7 +737,9 @@ const MISOverview = (() => {
           coin === 'BTC' ? bars : fullDaily('BTC'), fearPromise
         ]);
         if (ticket !== request) return;
-        const snapshot = await researchSnapshot(coin, bars, btc, fearObservations);
+        const withVolumes = volumeBars(bars,volumes);
+        const snapshot = await researchSnapshot(coin,withVolumes,coin === 'BTC' ? withVolumes : btc,
+          fearObservations,Infinity,Date.now(),{observedRows});
         if (ticket !== request) return;
         currentSnapshot = snapshot;
         await research;
@@ -654,10 +761,14 @@ const MISOverview = (() => {
 
   async function recalculate(snapshot) {
     const ticket = ++signalRequest;
+    liveBasis = null;
+    updateProvisional();
     try {
         const { a, b, end, fear, snapshotId } = snapshot;
-        const state = renderConfiguration(renderCandidates());
-        const saved = state.flex;
+        const candidate = renderCandidates();
+        const state = renderConfiguration(candidate);
+        const historical = Boolean(candidate && (candidate.historical ?? !candidate.flex?.indicatorSchema));
+        const saved = historical ? MISStrategy.active(asset).flex : state.flex;
         const flex = CESAuto.lock(saved);
         const adjusted = saved.btcDrawdown !== flex.btcDrawdown || saved.belowEMA200 !== flex.belowEMA200;
         const signals = CESDynamic.signals(a, b, fear, { flex, threshold: flex.threshold }).signals;
@@ -666,11 +777,16 @@ const MISOverview = (() => {
         const strategyId = await researchHash(flex);
         if (ticket !== signalRequest || currentSnapshot !== snapshot) return;
         zoneFor(a);
+        liveBasis = { snapshot,flex,historical,adjusted,rules:MISStrategy.rulesFor(
+          candidate?.mode ?? observationMode ?? 'A',state.rules[candidate?.mode ?? observationMode ?? 'A']).rules };
+        confirmedEntry = {time:entry[0],signal:entry[1],details:entry[1].details};
         renderSignal(...entry, flex, end, adjusted);
+        updateProvisional();
         at('identity').textContent = 'Cấu hình ' + strategyId.slice(0, 12) + ' · Snapshot ' + snapshotId.slice(0, 12);
         at('identity').title = strategyId + ' / ' + snapshotId;
       } catch (error) {
         if (ticket !== signalRequest || currentSnapshot !== snapshot) return;
+        confirmedEntry = null;
         status('Không thể xác nhận CES: ' + error.message);
         showDecision('RISK ALERT · Chờ dữ liệu hoặc cấu hình hợp lệ.');
     }
@@ -688,6 +804,11 @@ const MISOverview = (() => {
     at('progress').removeAttribute('value');
     for (const field of ['count', 'required', 'missing']) at(field).textContent = '—';
     currentSnapshot = null;
+    liveBasis = confirmedEntry = weeklyMarket = marketQuote = null;
+    clearTimeout(liveExpiry);
+    at('live-ces').textContent = '— / 100';
+    at('live-coverage').textContent = 'Chờ dữ liệu có thời điểm xác minh.';
+    at('week-comparison').replaceChildren();
     at('identity').textContent = 'Cấu hình và snapshot: chờ dữ liệu';
     at('identity').removeAttribute('title');
     zoneIndex = null;
@@ -745,6 +866,7 @@ const MISOverview = (() => {
   at('chart-frame').addEventListener('change', () => {
     updateChart();
     syncLive();
+    updateProvisional();
   });
   window.addEventListener('mis-indicator-settings', updateChart);
   at('refresh').addEventListener('click', () => {
@@ -754,7 +876,12 @@ const MISOverview = (() => {
   document.addEventListener('visibilitychange', syncLive);
   window.addEventListener('online', syncLive);
   window.addEventListener('offline', syncLive);
-  window.addEventListener('pagehide', () => { live.stop(); clearInterval(fearTimer); fearTimer = null; });
+  window.addEventListener('mis-ranking-view', event => {
+    if (event.detail?.asset !== asset) return;
+    if (currentSnapshot) recalculate(currentSnapshot);
+    else renderCandidates();
+  });
+  window.addEventListener('pagehide', () => { live.stop(); clearTimeout(liveExpiry); clearInterval(fearTimer); fearTimer = null; });
   window.addEventListener('pageshow', syncLive);
   return { select, setActive };
 })();

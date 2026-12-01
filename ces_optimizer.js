@@ -12,7 +12,7 @@ Object.assign(base,CESShared.common());$('threshold').value=base.threshold;$('dr
 let rows=CESDynamic.legacy(base);try{const x=JSON.parse(localStorage.getItem('mis-ces-dynamic-v150'));if(Array.isArray(x))rows=x}catch{};
 function render(){const shares=workspaceStore?workspaceStore.normalizedWeights(rows):[]; $('params').innerHTML=rows.map((r,i)=>`<div class="paramrow"><label><input type="checkbox" data-on="${i}" ${r.enabled?'checked':''}><span><b>${esc(CESDynamic.name(r))}</b>${workspaceStore?'<small> · '+fmtWeight(shares[i])+'%</small>':''}</span></label><button data-edit="${i}" aria-label="Sửa chỉ báo">✎</button><button data-remove="${i}" aria-label="Xóa chỉ báo" class="specbtn">×</button></div>`).join('');document.querySelectorAll('[data-on]').forEach(e=>e.onchange=()=>{rows[+e.dataset.on].enabled=e.checked;try{persist()}catch(error){loadWorkspaceConfig();status(error.message)}});document.querySelectorAll('[data-edit]').forEach(e=>e.onclick=()=>edit(+e.dataset.edit));document.querySelectorAll('[data-remove]').forEach(e=>e.onclick=()=>{if(confirm('Xóa chỉ báo?')){rows.splice(+e.dataset.remove,1);try{persist()}catch(error){loadWorkspaceConfig();status(error.message)}}});update()}
 const fmtWeight = value => Number.isFinite(value) ? value.toLocaleString('vi-VN',{maximumFractionDigits:2}) : '—';
-function persist(){if(workspaceStore){const coin=$('coin').value;const state=workspaceStore.model(coin,candidate);workspaceStore.save(coin,{...state,flex:config()});return}CESShared.saveCommon({threshold:+$('threshold').value,btcDrawdown:+$('drawdown').value,belowEMA200:$('emaGate').value==='1'});localStorage.setItem('mis-ces-dynamic-v150',JSON.stringify(rows));render()}
+function persist(){if(workspaceStore){const coin=$('coin').value;const state=workspaceStore.active(coin,candidate);workspaceStore.save(coin,{...state,flex:config()});return}CESShared.saveCommon({threshold:+$('threshold').value,btcDrawdown:+$('drawdown').value,belowEMA200:$('emaGate').value==='1'});localStorage.setItem('mis-ces-dynamic-v150',JSON.stringify(rows));render()}
 for(const id of ['threshold','drawdown','emaGate'])$(id).addEventListener('change',()=>{try{persist()}catch(e){loadWorkspaceConfig();status(e.message)}});
 function loadWorkspaceConfig(){
   if(!workspaceStore)return;
@@ -23,7 +23,7 @@ function loadWorkspaceConfig(){
   $('single-config').replaceChildren(new Option('Bản đang soạn', ''), ...options.map(row =>
     new Option('CES-' + row.mode + ' · #' + row.rank + ' · ' + row.runId.slice(0, 8), row.id)));
   $('single-config').value = candidate?.id ?? '';
-  const {flex}=workspaceStore.model(coin,candidate);
+  const {flex}=workspaceStore.active(coin,candidate);
   Object.assign(base,flex);
   $('threshold').value=flex.threshold;
   $('drawdown').value=flex.btcDrawdown;
@@ -33,10 +33,13 @@ function loadWorkspaceConfig(){
 }
 function config(){const c=clone(base);c.threshold=+$('threshold').value;c.btcDrawdown=+$('drawdown').value;c.belowEMA200=$('emaGate').value==='1';if(![c.threshold,c.btcDrawdown].every(x=>x>=0&&x<=100))throw Error('Ngưỡng chung không hợp lệ');c.dynamic=clone(rows);CESDynamic.validate(c.dynamic);if(!workspaceStore)CESShared.saveCommon(c);return c}
 function update(){try{$('count').textContent=rows.filter(r=>r.enabled).length+'/'+rows.length+' bật · Trọng số '+CESDynamic.validate(rows)+' → 100'}catch(e){$('count').textContent=e.message}}
-function refreshIndicatorFields(){const t=$('ind_type').value,scalar=['RSI','ADX','Fear'].includes(t),cross=['up','down'].includes($('ind_op').value);const show=(k,on,label)=>{const e=$('ind_'+k),l=e.closest('label');l.hidden=!on;if(label)l.firstChild.textContent=label;};for(const o of $('ind_op').options)o.disabled=scalar&&['up','down'].includes(o.value);if(scalar&&cross)$('ind_op').value='le';if(t==='Fear')$('ind_tf').value='1D';show('tf',t!=='Fear');show('p',t!=='Fear',t==='RSI/SMA'?'Chu kỳ RSI':scalar||t==='BB'?'Chu kỳ':'Chu kỳ nhanh');show('q',['EMA','SMA','RSI/SMA','MACD','BB'].includes(t),t==='BB'?'Độ lệch chuẩn':t==='RSI/SMA'?'Chu kỳ SMA':'Chu kỳ chậm');show('s',t==='MACD','MACD Signal');show('band',t==='BB','Dải Bollinger');show('limit',scalar,'Ngưỡng '+(t==='Fear'?'Fear & Greed':t));show('window',!scalar&&['up','down'].includes($('ind_op').value));}
-$('ind_type').onchange=()=>{const t=$('ind_type').value;const defaults={RSI:[14,20,9,30,30],EMA:[20,50,9,30,25],SMA:[20,50,9,30,25],'RSI/SMA':[14,14,9,30,9],Fear:[14,20,9,10,15],MACD:[12,26,9,30,25],ADX:[14,20,9,25,25],BB:[20,2,9,30,25]}[t];['p','q','s','limit','weight'].forEach((k,i)=>$('ind_'+k).value=defaults[i]);$('ind_window').value=1;$('ind_op').value=['RSI','Fear'].includes(t)?'le':t==='ADX'?'ge':'up';refreshIndicatorFields()};$('ind_op').onchange=refreshIndicatorFields;
+function refreshIndicatorFields(){const t=$('ind_type').value,scalar=['RSI','ADX','Fear','MFI'].includes(t),cross=['up','down'].includes($('ind_op').value);const show=(k,on,label)=>{const e=$('ind_'+k),l=e.closest('label');l.hidden=!on;if(label)l.firstChild.textContent=label;};for(const o of $('ind_op').options)o.disabled=scalar&&['up','down'].includes(o.value);if(scalar&&cross)$('ind_op').value='le';const daily=$('ind_tf').querySelector('option[value="1D"]');
+daily.disabled=Boolean(workspaceStore)&&['RSI','RSI/SMA','Fear'].includes(t);
+if(t==='Fear')$('ind_tf').value=workspaceStore?'1W':'1D';
+if(daily.disabled&&$('ind_tf').value==='1D')$('ind_tf').value='1W';show('tf',t!=='Fear');show('p',t!=='Fear',t==='RSI/SMA'?'Chu kỳ RSI':scalar||t==='BB'?'Chu kỳ':'Chu kỳ nhanh');show('q',['EMA','SMA','RSI/SMA','MACD','BB'].includes(t),t==='BB'?'Độ lệch chuẩn':t==='RSI/SMA'?'Chu kỳ SMA':'Chu kỳ chậm');show('s',t==='MACD','MACD Signal');show('band',t==='BB','Dải Bollinger');show('limit',scalar,'Ngưỡng '+(t==='Fear'?'Fear & Greed':t));show('window',!scalar&&['up','down'].includes($('ind_op').value));}
+$('ind_type').onchange=()=>{const t=$('ind_type').value;const defaults={MFI:[14,20,9,20,0],RSI:[14,20,9,30,30],EMA:[20,50,9,30,25],SMA:[20,50,9,30,25],'RSI/SMA':[14,14,9,30,9],Fear:[14,20,9,10,15],MACD:[12,26,9,30,25],ADX:[14,20,9,25,25],BB:[20,2,9,30,25]}[t];if(t==='MFI')$('ind_tf').value='1W';['p','q','s','limit','weight'].forEach((k,i)=>$('ind_'+k).value=defaults[i]);$('ind_window').value=1;$('ind_op').value=['RSI','Fear','MFI'].includes(t)?'le':t==='ADX'?'ge':'up';refreshIndicatorFields()};$('ind_op').onchange=refreshIndicatorFields;
 function edit(i){const old=rows[i],r=old?.type==='legacy'?{type:({weekly:'RSI',daily:'RSI',ema:'EMA',fear:'Fear',base:'RSI/SMA'})[old.id],tf:old.id==='daily'||old.id==='fear'?'1D':'1W',p:old.id==='ema'?20:14,q:old.id==='ema'?50:14,s:9,window:old.weeks||1,limit:old.hardMax??old.points?.[0]?.[0]??30,op:old.points?'le':'up',weight:old.weight,hard:old.hard,enabled:old.enabled}:old||{type:'EMA',tf:'1W',p:14,q:20,s:9,window:1,limit:30,op:'up',weight:25,hard:false,enabled:true};for(const k of ['type','tf','p','q','s','window','limit','op','weight','band'])$('ind_'+k).value=r[k]??'lower';$('ind_hard').checked=!!r.hard;$('ind_note').value=old?.note||'';$('ind_type').disabled=old?.type==='legacy';$('indError').textContent='';refreshIndicatorFields();const legacy=old?.type==='legacy';const help=$('ind_legacy_help');help.hidden=!legacy;if(legacy){for(const field of ['tf','p','q','s','op','band'])$('ind_'+field).closest('label').hidden=true;$('ind_limit').closest('label').hidden=!old.points;$('ind_window').closest('label').hidden=Boolean(old.points);if(old.points)$('ind_limit').closest('label').firstChild.textContent='Giới hạn bộ lọc cứng';help.textContent=old.points?'Điểm tuyến tính theo các mốc: '+old.points.map(([x,y])=>x+' → '+y).join(', '):'Điểm theo giao cắt trong số tuần đã chọn.';}const editorCoin=$('coin').value;$('indDialog').showModal();$('indSave').onclick=()=>{try{if(workspaceStore&&$('coin').value!==editorCoin)throw Error('Tài sản đã đổi. Mở lại chỉ báo.');const n={id:old?.id||String(Date.now()),enabled:r.enabled,hard:$('ind_hard').checked};for(const k of ['type','tf','op','band'])n[k]=$('ind_'+k).value;for(const k of ['p','q','s','window','limit','weight'])n[k]=Number($('ind_'+k).value);for(const [k,v] of Object.entries({p:14,q:20,s:9,window:1,limit:30}))if($('ind_'+k).closest('label').hidden)n[k]=v;if(old?.type==='legacy'){n.type='legacy';n.points=old.points;n.weeks=old.points?old.weeks:n.window;n.hardMax=old.points?n.limit:old.hardMax;}n.note=$('ind_note').value;const next=rows.slice();if(i<0)next.push(n);else next[i]=n;CESDynamic.validate(next);rows=next;persist();$('indDialog').close()}catch(e){$('indError').textContent=e.message}}}
-$('addIndicator').onclick=()=>edit(-1);$('resetIndicators').onclick=()=>{if(confirm('Khôi phục 5 chỉ báo cũ?')){rows=CESDynamic.legacy(base);persist()}};render();
+$('addIndicator').onclick=()=>edit(-1);$('resetIndicators').onclick=()=>{if(confirm('Khôi phục bộ chỉ báo mặc định?')){rows=workspaceStore?workspaceStore.activeFlex({...base,dynamic:CESDynamic.legacy(base)}).dynamic:CESDynamic.legacy(base);persist()}};render();
 loadWorkspaceConfig();
 function invalidateResult() {
   runGeneration++;
@@ -66,13 +69,15 @@ if (workspaceStore) {
       $('usePinned').checked = value.inputMode === 'pinned';
       loadWorkspaceConfig();
       invalidateResult();
-      status('Đã mở cấu hình ứng viên. Lần chạy này dùng một cấu hình.');
+      status(candidate.historical
+        ? 'Đã sao chép cấu hình lịch sử. Hãy chạy lại để có kết quả V1.9.0.'
+        : 'Đã mở cấu hình ứng viên. Lần chạy này dùng một cấu hình.');
     },
     rules(mode) {
-      return workspaceStore.model($('coin').value, candidate).rules[mode];
+      return workspaceStore.active($('coin').value, candidate).rules[mode];
     },
     state() {
-      return workspaceStore.model($('coin').value, candidate);
+      return workspaceStore.active($('coin').value, candidate);
     },
   };
   for (const id of ['mode','from','to','capital','fee','slip','usePinned']) {
@@ -85,9 +90,9 @@ $('save').onclick=()=>{if(!last)return;try{const a=readJournal();a.unshift(last)
 $('run').onclick=async()=>{if(busy)return;const generation=++runGeneration;busy=true;last=null;$('save').disabled=true;$('run').disabled=true;$('results').textContent='';try{const flex=workspaceStore?window.parent.CESAuto.lock(config()):config(),coin=$('coin').value,mode=$('mode').value,capital=+$('capital').value,fee=+$('fee').value,slippage=+$('slip').value,from=$('from').value,to=$('to').value,f=Date.parse(from+'T00:00:00Z'),t=Date.parse(to+'T00:00:00Z');if(!(f<t&&capital>0&&fee>=0&&fee<100&&slippage>=0&&slippage<100))throw Error('Ngày/vốn/phí không hợp lệ');const rules=CESRules.get(mode);
 const usesPinned = workspaceStore && $('usePinned').checked;
 const inputMode = usesPinned ? 'pinned' : 'network';
-const expectedSnapshot = candidate?.to === to && candidate.inputMode === inputMode
+const expectedSnapshot = !candidate?.historical && candidate?.to === to && candidate.inputMode === inputMode
   ? candidate.snapshotId : null;
-const snapshot=usesPinned?await restorePinnedResearch(coin,t):await (async()=>{const cb=await fullDaily(coin),bb=coin==='BTC'?cb:await fullDaily('BTC'),fear=await fearDaily();return workspaceStore?researchSnapshot(coin,cb,bb,fear,t):{...alignSignalData(coin,cb,bb),fear}})();if(generation!==runGeneration)return;
+const snapshot=usesPinned?await restorePinnedResearch(coin,t):workspaceStore?await buildResearchInput(coin,t):await (async()=>{const cb=await fullDaily(coin),bb=coin==='BTC'?cb:await fullDaily('BTC'),fear=await fearDaily();return workspaceStore?researchSnapshot(coin,cb,bb,fear,t):{...alignSignalData(coin,cb,bb),fear}})();if(generation!==runGeneration)return;
 if (expectedSnapshot && snapshot.snapshotId !== expectedSnapshot) {
   throw Error('Snapshot hiện tại không khớp snapshot của ứng viên. Chọn bản đang soạn hoặc đổi nguồn dữ liệu để chạy thử.');
 }

@@ -1,25 +1,26 @@
 'use strict';const $=id=>document.getElementById(id),day=86400000,status=s=>$('status').textContent=s;let imported=null;for(const k of Object.keys(CESLibrary))$("library").add(new Option(k,k));$("library").onchange=()=>{imported=CESLibrary[$("library").value]||null;$("importStatus").textContent=imported?"Ứng viên đã chọn; Hard Filter sẽ được khóa khi chạy":"Optimizer hiện tại";if(imported){if(window.parent===window)$("coin").value=imported.coin;$("mode").value=imported.mode}};let stopped=false,busy=false,report=null;
 const workspace = window.parent !== window ? window.parent.MISStrategy : null;
 let assetRevision = 0;
+let selectedResearchCandidate;
 const fmt=x=>Number.isFinite(x)?x.toLocaleString('vi-VN',{maximumFractionDigits:2}):'—';$('to').value=new Date(Date.now()-day).toISOString().slice(0,10);$('stop').onclick=()=>{stopped=true;status('Đang dừng sau cấu hình hiện tại…')};$('import').onchange=async()=>{try{const x=JSON.parse(await $('import').files[0].text());if(!x.flex||!x.rules)throw Error('Cần JSON ứng viên có flex và rules');CESDynamic.validate(x.flex.dynamic);MISCES.validateRules(x.rules);if(![x.flex.threshold,x.flex.btcDrawdown].every(v=>Number.isFinite(v)&&v>=0&&v<=100))throw Error('Ngưỡng không hợp lệ');imported=x;$('importStatus').textContent='Đã nhập ứng viên';}catch(e){imported=null;$('importStatus').textContent=e.message}};$('run').onclick=async()=>{if(busy)return;
 const revision = assetRevision;
 const isCurrentAsset = () => revision === assetRevision;
 const runStatus = message => { if (isCurrentAsset()) status(message); };
-busy=true;stopped=false;report=null;$('run').disabled=true;$('stop').disabled=false;document.querySelectorAll('[data-export]').forEach(x=>x.disabled=true);$('researchAudit').replaceChildren();$('candidate-details').replaceChildren();$('exportSize').textContent='';$('results').textContent='';$('summary').textContent='';$('progress').value=0;try{const coin=$('coin').value,mode=$('mode').value,from=$('from').value,to=$('to').value,f=Date.parse(from+'T00:00:00Z'),t=Date.parse(to+'T00:00:00Z'),capital=+$('capital').value,fee=+$('fee').value,slippage=+$('slip').value,mdd=+$('mdd').value,mae=+$('mae').value,goal=$('goal').value,n=+$('count').value;if(!(f<t&&capital>0&&fee>=0&&fee<100&&slippage>=0&&slippage<100&&mdd>=0&&mdd<=100&&mae>=0&&mae<=100))throw Error('Kiểm tra ngày, vốn, phí và giới hạn rủi ro');const research=$("research").value;if(research==='grid'&&mode!=='A')throw Error('RA01 Sensitivity chỉ hỗ trợ CES-A');const shared=workspace?.read(coin);const originalBase=research==='grid'?CESLibrary.RA01.flex:imported?.flex||shared?.flex||CESShared.load();const base=CESAuto.lock(originalBase);let saved={};try{saved=JSON.parse(localStorage.getItem('mis-ces-trading-rules-v139')||'{}')}catch{}const rules=(research==='grid'?CESLibrary.RA01.rules:imported?.rules)||shared?.rules[mode]||saved[mode]||{buy:mode==='A'?[{drop:0,pct:100}]:[{drop:0,pct:30},{drop:10,pct:30},{drop:20,pct:40}],sell:[{gain:100,pct:25},{gain:200,pct:40}],trail:15};MISCES.validateRules(rules);const usePinned=$('usePinned').checked;
+busy=true;stopped=false;report=null;selectedResearchCandidate=undefined;$('run').disabled=true;$('stop').disabled=false;document.querySelectorAll('[data-export]').forEach(x=>x.disabled=true);$('researchAudit').replaceChildren();$('candidate-details').replaceChildren();$('exportSize').textContent='';$('results').textContent='';$('summary').textContent='';$('rank-objectives').hidden=true;$('progress').value=0;try{const coin=$('coin').value,mode=$('mode').value,from=$('from').value,to=$('to').value,f=Date.parse(from+'T00:00:00Z'),t=Date.parse(to+'T00:00:00Z'),capital=+$('capital').value,fee=+$('fee').value,slippage=+$('slip').value,mdd=+$('mdd').value,mae=+$('mae').value,goal=$('goal').value,n=+$('count').value;if(!(f<t&&capital>0&&fee>=0&&fee<100&&slippage>=0&&slippage<100&&mdd>=0&&mdd<=100&&mae>=0&&mae<=100))throw Error('Kiểm tra ngày, vốn, phí và giới hạn rủi ro');const research=$("research").value;if(research==='grid'&&mode!=='A')throw Error('RA01 Sensitivity chỉ hỗ trợ CES-A');const shared=workspace?.read(coin);const originalBase=research==='grid'?CESLibrary.RA01.flex:imported?.flex||shared?.flex||CESShared.load();const base=CESAuto.lock(workspace?workspace.activeFlex(originalBase):originalBase);let saved={};try{saved=JSON.parse(localStorage.getItem('mis-ces-trading-rules-v139')||'{}')}catch{}const rules=(research==='grid'?CESLibrary.RA01.rules:imported?.rules)||shared?.rules[mode]||saved[mode]||{buy:mode==='A'?[{drop:0,pct:100}]:[{drop:0,pct:30},{drop:10,pct:30},{drop:20,pct:40}],sell:[{gain:100,pct:25},{gain:200,pct:40}],trail:15};MISCES.validateRules(rules);const usePinned=$('usePinned').checked;
 const splitInput = $('split').value;
 const split = Date.parse(splitInput + 'T00:00:00Z');
 if (!Number.isFinite(split) || split <= f + day || split >= t - day) throw Error('Mốc ngoài mẫu phải nằm trong khoảng test');
 const types = [...document.querySelectorAll('[data-type]:checked')].map(input => input.value);
 if (!types.length && ['buy', 'full'].includes(research)) throw Error('Chọn chỉ báo');
-const snapshot=usePinned?await restorePinnedResearch(coin,t):await (async()=>{
+const snapshot=usePinned?await restorePinnedResearch(coin,t):workspace?await buildResearchInput(coin,t):await (async()=>{
 const assetBars=await fullDaily(coin);
 const btcBars=coin==='BTC'?assetBars:await fullDaily('BTC');
 return researchSnapshot(coin,assetBars,btcBars,await fearDaily(),t);
 })();
 if(stopped){runStatus('Đã dừng');return}
 const {a,b,start,end,fear,snapshotId}=snapshot;
-if(f<start||t>end)throw Error('Khoảng ngày ngoài dữ liệu: '+MISCES.iso(start)+' – '+MISCES.iso(end));const bars=a.filter(x=>x.t>=f&&x.t<split),holdout=a.filter(x=>x.t>=split&&x.t<=t),results=[],all=[];let onlyMDD=0,onlyMAE=0,both=0,missing=0,errors=0,noTrade=0,rejected=0,done=0;const seen=new Set();const key=(flex,rules)=>JSON.stringify([flex,rules]);async function trial(flex,trialRules,phase){flex=CESAuto.lock(flex);if(stopped||done>=n||seen.has(key(flex,trialRules)))return;seen.add(key(flex,trialRules));try{const r=CESAuto.evaluate(a,b,fear,bars,{flex,threshold:flex.threshold,capital,fee,slippage,rules:trialRules},mode);if(!r){missing++;all.push({flex,rules:trialRules,phase,status:'missing'})}else{const x=Math.abs(r.mdd)>mdd,y=Math.abs(r.mae)>mae,row={...r,calmar:r.mdd?r.cagr/Math.abs(r.mdd):null,flex,rules:trialRules,phase,baseline:done===0,status:!r.buyCount?'noTrade':x&&y?'both':x?'MDD':y?'MAE':'pass'};all.push(row);if(!r.buyCount)noTrade++;else if(x||y){rejected++;if(x&&y)both++;else if(x)onlyMDD++;else onlyMAE++}else results.push(row)}}catch(e){errors++;all.push({flex,rules:trialRules,phase,status:'error',error:e.message})}done++;if(isCurrentAsset())$('progress').value=100*done/n;runStatus(`${phase} · ${done}/${n} · Đạt ${results.length}`);await new Promise(r=>setTimeout(r,0))}function leaders(){const counts=new Map();return [...(results.length?results:all.filter(r=>r.buyCount))].sort((x,y)=>CESAuto.rank(y,goal)-CESAuto.rank(x,goal)).filter((r,i,arr)=>arr.findIndex(z=>CESAuto.signature(z)===CESAuto.signature(r))===i).filter(r=>{const k=JSON.stringify(r.flex);const n=counts.get(k)||0;counts.set(k,n+1);return n<2}).slice(0,20)}await trial(base,rules,'Gốc');if(research==='ablation')for(const flex of CESResearch.ablate(base)){if(stopped||done>=n)break;await trial(flex,rules,'Ablation')}if(research==='grid')for(const flex of CESRobust.grid(base,n)){if(stopped||done>=n)break;await trial(flex,rules,'Sensitivity RA01')}if(research==='buy'||research==='full'){const budget=research==='full'?Math.floor(n*.6):Math.floor(n*.85);for(const flex of CESAuto.variants(base,budget,163,{types})) {if(stopped)break;await trial(flex,rules,'BUY')}}if(research==='sell'||research==='full'){const parents=research==='sell'?[{flex:base,rules}]:leaders();const cap=research==='full'?Math.floor(n*.85):n;for(const parent of parents){for(let i=0;i<Math.max(1,Math.floor((cap-done)/Math.max(1,parents.length-parents.indexOf(parent))))&&done<cap&&!stopped;i++){const r=JSON.parse(JSON.stringify(parent.rules));r.sell=[{gain:[50,100,150][i%3],pct:[20,25,30][Math.floor(i/3)%3]},{gain:[200,250,300][Math.floor(i/9)%3],pct:[30,40,50][Math.floor(i/27)%3]}];r.trail=[10,15,20,25][Math.floor(i/81)%4];await trial(parent.flex,r,'SELL')}}}if(['buy','full','stable'].includes(research)){const parents=research==='stable'?[{flex:base,rules}]:leaders();for(const parent of parents)for(const flex of CESAuto.neighbors(parent.flex,n-done)){if(stopped)break;await trial(flex,parent.rules,'Độ nhạy')}}const selected=leaders();const validation=[...new Set([...results,...selected])];let validated=0;for(const r of validation){if(stopped)break;try{r.outOfSample=CESAuto.evaluate(a,b,fear,holdout,{flex:r.flex,threshold:r.flex.threshold,capital,fee,slippage,rules:r.rules},mode)}catch(e){r.outOfSampleError=e.message}validated++;runStatus(`OOS ${validated}/${validation.length}`);await new Promise(r=>setTimeout(r,0))}for(const r of validation){const o=r.outOfSample;r.oosStatus=!o?(stopped?"Chưa kiểm tra":"Thiếu dữ liệu"):!o.buyCount?"Chưa có giao dịch":Math.abs(o.mdd)>mdd||Math.abs(o.mae)>mae||o.roi<0?"Không đạt":"Đạt giới hạn";}const audit={dataAudit:CESRobust.coverage(a,bars),robustness:CESRobust.analyze(all,research==='grid'),benchmark:CESResearch.benchmark(bars,{capital,fee,slippage}),gateOnly:CESResearch.metrics(CESResearch.gates(a,b,fear,bars,{flex:base,capital,fee,slippage,rules},mode)),fixedCandidateWindows:[],prefixAudit:[],replay:null};if(!stopped&&selected.length){const r=selected[0],cfg={flex:r.flex,capital,fee,slippage,rules:r.rules};const replay=CESAuto.evaluate(a,b,fear,bars,cfg,mode);audit.replay={sameEngine:true,match:CESAuto.signature(r)===CESAuto.signature(replay)&&r.final===replay.final};const dates=r.trades.filter(x=>x.action.startsWith('BUY')).map(x=>Date.parse(x.date+'T00:00:00Z'));audit.prefixAudit=CESResearch.audit(a,b,fear,cfg,dates);for(const [lo,hi] of [['2017-01-01','2021-12-31'],['2022-01-01','2024-12-31'],['2025-01-01',to]]){const w=a.filter(x=>x.t>=Date.parse(lo)&&x.t<=Date.parse(hi));if(w.length<2||w[0].t!==Date.parse(lo)){audit.fixedCandidateWindows.push({lo,hi,status:'Thiếu phạm vi dữ liệu'});continue}const z=CESAuto.evaluate(a,b,fear,w,cfg,mode);audit.fixedCandidateWindows.push({lo,hi,metrics:CESResearch.metrics(z),status:!z?'Thiếu dữ liệu':!z.buyCount?'Chưa giao dịch':'Có giao dịch'})}}const fullBars=a.filter(x=>x.t>=f&&x.t<=t);for(const r of validation){if(stopped)break;try{const z=CESAuto.evaluate(a,b,fear,fullBars,{flex:r.flex,capital,fee,slippage,rules:r.rules},mode);if(z){CESRobust.annual(z,fullBars,capital);r.fullPeriod=CESResearch.metrics(z)}}catch(e){r.fullPeriodError=e.message}await new Promise(r=>setTimeout(r,0))}audit.periods={inSample:[from,MISCES.iso(bars.at(-1).t)],outOfSample:[MISCES.iso(holdout[0].t),to],full:[from,to]};CESRobust.annual(audit.benchmark,bars,capital);CESRobust.annual(audit.gateOnly,bars,capital);const variants={length:done};results.sort((a,b)=>CESAuto.rank(b,goal)-CESAuto.rank(a,goal));const digest=async v=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(v)))),x=>x.toString(16).padStart(2,'0')).join('');const provenance={schema:3,runId:crypto.randomUUID(),base,types,snapshotId,inputMode:usePinned?"pinned":"network",closedThrough:MISCES.iso(end),effectiveStrategyId:await researchHash(base),originalBase,originalBaseHash:await digest(originalBase),effectiveBaseHash:await digest(base),configPolicy:"auto-lock-v1",configHash:await digest({base,rules,types,coin,mode,from,to,capital,fee,slippage,mdd,mae,goal,research,split,n,seed:163}),dataHash:await digest({a,b,fear:fear instanceof Map?[...fear.entries()]:fear})};
-const completedReport={version:'1.6.6.3',provenance,partial:stopped,audit,locks:{btcDrawdownMin:40,belowEMA200:true},research,split:splitInput,selected,coin,mode,from,to,capital,fee,slippage,rules,goal,mdd,mae,seed:163,requested:n,generated:variants.length,done,missing,errors,noTrade,rejected,onlyMDD,onlyMAE,both,results,all};
+if(f<start||t>end)throw Error('Khoảng ngày ngoài dữ liệu: '+MISCES.iso(start)+' – '+MISCES.iso(end));const bars=a.filter(x=>x.t>=f&&x.t<split),holdout=a.filter(x=>x.t>=split&&x.t<=t),results=[],all=[];let onlyMDD=0,onlyMAE=0,both=0,missing=0,errors=0,noTrade=0,rejected=0,done=0;const seen=new Set();const key=(flex,rules)=>JSON.stringify([flex,rules]);async function trial(flex,trialRules,phase){flex=CESAuto.lock(workspace?workspace.activeFlex(flex):flex);if(stopped||done>=n||seen.has(key(flex,trialRules)))return;seen.add(key(flex,trialRules));try{const r=CESAuto.evaluate(a,b,fear,bars,{flex,threshold:flex.threshold,capital,fee,slippage,rules:trialRules},mode);if(!r){missing++;all.push({flex,rules:trialRules,phase,status:'missing'})}else{const x=Math.abs(r.mdd)>mdd,y=Math.abs(r.mae)>mae,row={...r,candidateOrdinal:done,calmar:r.mdd?r.cagr/Math.abs(r.mdd):null,flex,rules:trialRules,phase,baseline:done===0,status:!r.buyCount?'noTrade':x&&y?'both':x?'MDD':y?'MAE':'pass'};all.push(row);if(!r.buyCount)noTrade++;else if(x||y){rejected++;if(x&&y)both++;else if(x)onlyMDD++;else onlyMAE++}else results.push(row)}}catch(e){errors++;all.push({flex,rules:trialRules,phase,status:'error',error:e.message})}done++;if(isCurrentAsset())$('progress').value=100*done/n;runStatus(`${phase} · ${done}/${n} · Đạt ${results.length}`);await new Promise(r=>setTimeout(r,0))}function leaders(){const counts=new Map();return [...(results.length?results:all.filter(r=>r.buyCount))].sort((x,y)=>CESAuto.rank(y,goal)-CESAuto.rank(x,goal)).filter((r,i,arr)=>arr.findIndex(z=>CESAuto.signature(z)===CESAuto.signature(r))===i).filter(r=>{const k=JSON.stringify(r.flex);const n=counts.get(k)||0;counts.set(k,n+1);return n<2}).slice(0,20)}await trial(base,rules,'Gốc');if(research==='ablation')for(const flex of CESResearch.ablate(base)){if(stopped||done>=n)break;await trial(flex,rules,'Ablation')}if(research==='grid')for(const flex of CESRobust.grid(base,n)){if(stopped||done>=n)break;await trial(flex,rules,'Sensitivity RA01')}if(research==='buy'||research==='full'){const budget=research==='full'?Math.floor(n*.6):Math.floor(n*.85);for(const flex of CESAuto.variants(base,budget,163,{types})) {if(stopped)break;await trial(flex,rules,'BUY')}}if(research==='sell'||research==='full'){const parents=research==='sell'?[{flex:base,rules}]:leaders();const cap=research==='full'?Math.floor(n*.85):n;for(const parent of parents){for(let i=0;i<Math.max(1,Math.floor((cap-done)/Math.max(1,parents.length-parents.indexOf(parent))))&&done<cap&&!stopped;i++){const r=JSON.parse(JSON.stringify(parent.rules));r.sell=[{gain:[50,100,150][i%3],pct:[20,25,30][Math.floor(i/3)%3]},{gain:[200,250,300][Math.floor(i/9)%3],pct:[30,40,50][Math.floor(i/27)%3]}];r.trail=[10,15,20,25][Math.floor(i/81)%4];await trial(parent.flex,r,'SELL')}}}if(['buy','full','stable'].includes(research)){const parents=research==='stable'?[{flex:base,rules}]:leaders();for(const parent of parents)for(const flex of CESAuto.neighbors(parent.flex,n-done)){if(stopped)break;await trial(flex,parent.rules,'Độ nhạy')}}const selected=leaders();const validation=[...new Set([...results,...selected])];let validated=0;for(const r of validation){if(stopped)break;try{r.outOfSample=CESAuto.evaluate(a,b,fear,holdout,{flex:r.flex,threshold:r.flex.threshold,capital,fee,slippage,rules:r.rules},mode)}catch(e){r.outOfSampleError=e.message}validated++;runStatus(`OOS ${validated}/${validation.length}`);await new Promise(r=>setTimeout(r,0))}for(const r of validation){const o=r.outOfSample;r.oosStatus=!o?(stopped?"Chưa kiểm tra":"Thiếu dữ liệu"):!o.buyCount?"Chưa có giao dịch":Math.abs(o.mdd)>mdd||Math.abs(o.mae)>mae||o.roi<0?"Không đạt":"Đạt giới hạn";}const audit={dataAudit:CESRobust.coverage(a,bars),robustness:CESRobust.analyze(all,research==='grid'),benchmark:CESResearch.benchmark(bars,{capital,fee,slippage}),gateOnly:CESResearch.metrics(CESResearch.gates(a,b,fear,bars,{flex:base,capital,fee,slippage,rules},mode)),fixedCandidateWindows:[],prefixAudit:[],replay:null};if(!stopped&&selected.length){const r=selected[0],cfg={flex:r.flex,capital,fee,slippage,rules:r.rules};const replay=CESAuto.evaluate(a,b,fear,bars,cfg,mode);audit.replay={sameEngine:true,match:CESAuto.signature(r)===CESAuto.signature(replay)&&r.final===replay.final};const dates=r.trades.filter(x=>x.action.startsWith('BUY')).map(x=>Date.parse(x.date+'T00:00:00Z'));audit.prefixAudit=CESResearch.audit(a,b,fear,cfg,dates);for(const [lo,hi] of [['2017-01-01','2021-12-31'],['2022-01-01','2024-12-31'],['2025-01-01',to]]){const w=a.filter(x=>x.t>=Date.parse(lo)&&x.t<=Date.parse(hi));if(w.length<2||w[0].t!==Date.parse(lo)){audit.fixedCandidateWindows.push({lo,hi,status:'Thiếu phạm vi dữ liệu'});continue}const z=CESAuto.evaluate(a,b,fear,w,cfg,mode);audit.fixedCandidateWindows.push({lo,hi,metrics:CESResearch.metrics(z),status:!z?'Thiếu dữ liệu':!z.buyCount?'Chưa giao dịch':'Có giao dịch'})}}const fullBars=a.filter(x=>x.t>=f&&x.t<=t);for(const r of validation){if(stopped)break;try{const z=CESAuto.evaluate(a,b,fear,fullBars,{flex:r.flex,capital,fee,slippage,rules:r.rules},mode);if(z){CESRobust.annual(z,fullBars,capital);r.fullPeriod=CESResearch.metrics(z)}}catch(e){r.fullPeriodError=e.message}await new Promise(r=>setTimeout(r,0))}audit.periods={inSample:[from,MISCES.iso(bars.at(-1).t)],outOfSample:[MISCES.iso(holdout[0].t),to],full:[from,to]};CESRobust.annual(audit.benchmark,bars,capital);CESRobust.annual(audit.gateOnly,bars,capital);const variants={length:done};results.sort((a,b)=>CESAuto.rank(b,goal)-CESAuto.rank(a,goal));const digest=async v=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(v)))),x=>x.toString(16).padStart(2,'0')).join('');const provenance={schema:3,indicatorSchema:workspace?2:undefined,runId:crypto.randomUUID(),base,types,snapshotId,inputMode:usePinned?"pinned":"network",closedThrough:MISCES.iso(end),effectiveStrategyId:await researchHash(base),originalBase,originalBaseHash:await digest(originalBase),effectiveBaseHash:await digest(base),configPolicy:"auto-lock-v1",configHash:await digest({base,rules,types,coin,mode,from,to,capital,fee,slippage,mdd,mae,goal,research,split,n,seed:163}),dataHash:await digest({a,b,fear:fear instanceof Map?[...fear.entries()]:fear})};
+const completedReport={searchGoal:goal,version:'1.6.6.3',provenance,partial:stopped,audit,locks:{btcDrawdownMin:40,belowEMA200:true},research,split:splitInput,selected,coin,mode,from,to,capital,fee,slippage,rules,goal,mdd,mae,seed:163,requested:n,generated:variants.length,done,missing,errors,noTrade,rejected,onlyMDD,onlyMAE,both,results,all};
 if (isCurrentAsset()) {
   report = completedReport;
   renderAuto();
@@ -42,16 +43,28 @@ try {
 document.querySelectorAll('[data-export]').forEach(btn=>btn.onclick=async()=>{const current = report;if(!current)return;const kind=btn.dataset.export;btn.disabled=true;try{const data=MISReport.bytes(kind==='compact'?MISReport.compact(current):kind==='summary'?MISReport.compact(current,true):current);const blob=kind==='gzip'?await MISReport.gzip(data):new Blob([data],{type:'application/json'});if(report!==current)return;const size=(blob.size/1024).toLocaleString('vi-VN',{maximumFractionDigits:1})+' KB';$('exportSize').textContent=kind+': '+size;if(confirm('Tải báo cáo '+kind+' ('+size+')?'))MISReport.download(blob,'MIS_'+current.coin+'_'+current.mode+'_'+kind+(kind==='gzip'?'.json.gz':'.json'));}catch(e){if(report===current)$('exportSize').textContent=e.message}finally{btn.disabled=!report}});
 MISReportSync.mount(()=>report);
 
-function renderAuto(){const {results,selected,done,noTrade,rejected,onlyMDD,onlyMAE,both,missing,errors,coin,mode,requested:n,audit}=report;MISReport.render(audit,$('researchAudit'));$('summary').textContent=`Đạt ${results.length} / ${done} · Không giao dịch ${noTrade} · Vượt rủi ro ${rejected} · Chỉ MDD ${onlyMDD} · Chỉ MAE ${onlyMAE} · Cả hai ${both} · Thiếu dữ liệu ${missing} · Lỗi ${errors}`;const display=workspace?workspace.ranked(report):selected;if(workspace&&display.length)$('summary').textContent+=' · Hiển thị '+display.length+'/'+workspace.eligibleInSample(report).length+' ứng viên đạt trong mẫu';$('results').innerHTML='<table><thead><tr><th>Hạng</th><th>Cấu hình</th><th>ROI IS</th><th>CAGR IS</th><th>CAGR Full</th><th>Calmar Full</th><th>Ổn định cục bộ</th><th>MDD</th><th>MAE</th><th>Mua</th><th>CES</th><th>BTC giảm</th><th>ROI ngoài mẫu (tham khảo)</th></tr></thead><tbody>'+display.map((r,i)=>`<tr><td>${i+1}${r.baseline?' (gốc)':''}</td><td><button data-i="${i}">Xem</button></td><td class="${r.roi>=0?'positive':'negative'}">${fmt(r.roi)}%</td><td>${fmt(r.cagr)}%</td><td>${fmt(r.fullPeriod?.cagr)}%</td><td>${fmt(r.fullPeriod?.calmar)}</td><td>${fmt(r.stability?.localScore)}</td><td class="negative">${fmt(r.mdd)}%</td><td class="negative">${fmt(r.mae)}%</td><td>${r.buyCount}</td><td>${r.flex.threshold}</td><td>${r.flex.btcDrawdown}%</td><td>${r.outOfSample?fmt(r.outOfSample.roi)+'% · '+r.oosStatus:'—'}</td></tr>`).join('')+'</tbody></table>';if(workspace&&!display.length)$('results').textContent='Không có ứng viên hợp lệ.';
+function renderAuto(){const {results,selected,done,noTrade,rejected,onlyMDD,onlyMAE,both,missing,errors,coin,mode,requested:n,audit}=report;MISReport.render(audit,$('researchAudit'));$('summary').textContent=`Đạt ${results.length} / ${done} · Không giao dịch ${noTrade} · Vượt rủi ro ${rejected} · Chỉ MDD ${onlyMDD} · Chỉ MAE ${onlyMAE} · Cả hai ${both} · Thiếu dữ liệu ${missing} · Lỗi ${errors}`;const display=workspace?workspace.ranked(report):selected;
+  if (workspace) {
+    const ranking = workspace.ranking(report);
+    $('rank-objectives').hidden = false;
+    $('rank-objective-note').textContent = (ranking.missing ? ranking.missing + ' ứng viên thiếu chỉ số. ' : '') +
+      'Mục tiêu khi chạy: ' + String(report.searchGoal ?? report.goal ?? '—').toUpperCase() +
+      '. Đổi mục tiêu hiển thị xếp lại kết quả đã lưu.';
+    for (const button of $('rank-objectives').querySelectorAll('button')) {
+      button.setAttribute('aria-pressed', String(button.value === ranking.goal));
+      button.onclick = () => { workspace.setViewGoal(report, button.value); renderAuto(); };
+    }
+  }if(workspace&&display.length)$('summary').textContent+=' · Hiển thị '+display.length+'/'+workspace.eligibleInSample(report).length+' ứng viên đạt trong mẫu';$('results').innerHTML='<table><thead><tr><th>Top</th><th>CES</th><th>ROI IS</th><th>CAGR IS</th><th>MDD</th><th>MAE</th><th>OOS (tham khảo)</th><th>MFI</th><th>Ghi chú</th></tr></thead><tbody>'+display.map((r,i)=>`<tr><td>${i+1}${r.baseline?' (gốc)':''}</td><td><button type="button" data-i="${i}" aria-label="Xem ứng viên hạng ${i+1}">CES-${mode}${String((r.candidateOrdinal??i)+1).padStart(2,"0")}</button></td><td class="${r.roi>=0?'positive':'negative'}">${fmt(r.roi)}%</td><td>${fmt(r.cagr)}%</td><td class="negative">${fmt(r.mdd)}%</td><td class="negative">${fmt(r.mae)}%</td><td>${!r.outOfSample || !Number.isFinite(r.outOfSample.roi)?'N/A · Thiếu dữ liệu':!r.outOfSample.buyCount?'Không giao dịch':fmt(r.outOfSample.roi)+'%'}</td><td>${workspace?fmt(workspace.normalizedWeights(r.flex.dynamic).reduce((sum,weight,i)=>sum+(r.flex.dynamic[i].type==='MFI'?weight:0),0))+'%':'—'}</td><td>${workspace&&!report.provenance.indicatorSchema?'Lịch sử':'—'}</td></tr>`).join('')+'</tbody></table>';if(workspace&&!display.length)$('results').textContent='Không có ứng viên hợp lệ.';
   const resultsPanel = $('results');
   const details = $('candidate-details');
   details.replaceChildren();
+  if (workspace) details.textContent = 'Chọn một ứng viên để xem chi tiết.';
 
   function openSingle(row, index) {
     const { runId, inputMode, snapshotId } = report.provenance;
     window.parent.MISResearchNavigation.openSingle({
       coin, mode, flex: row.flex, rules: row.rules, runId, inputMode, snapshotId,
-      id: runId + ':' + index, rank: index + 1, from: report.from, to: report.to,
+      id: workspace.candidateId(report, row), historical: !report.provenance.indicatorSchema, rank: index + 1, from: report.from, to: report.to,
       capital: report.capital, fee: report.fee, slippage: report.slippage,
     });
   }
@@ -59,18 +72,44 @@ function renderAuto(){const {results,selected,done,noTrade,rejected,onlyMDD,only
   resultsPanel.querySelectorAll('[data-i]').forEach(button => {
     const index = Number(button.dataset.i);
     const row = display[index];
-    if (workspace) {
-      const replay = document.createElement('button');
-      replay.type = 'button';
-      replay.textContent = 'Mở trong Single Test';
-      replay.onclick = () => openSingle(row, index);
-      button.after(replay);
-    }
     button.onclick = () => {
       const panel = document.createElement('details');
       panel.open = true;
       const title = document.createElement('summary');
       title.textContent = 'Cấu hình #' + (index + 1) + ' · ' + coin + ' CES-' + mode;
+      if (workspace) selectedResearchCandidate = workspace.candidateId(report,row);
+      for (const sibling of resultsPanel.querySelectorAll('[data-selected]')) sibling.removeAttribute('data-selected');
+      button.closest('tr').setAttribute('data-selected', '');
+      if (workspace) {
+        const summary = document.createElement('dl');
+        for (const key of ['roi', 'cagr', 'mdd', 'mae']) {
+          const label = document.createElement('dt');
+          label.textContent = key.toUpperCase();
+          const value = document.createElement('dd');
+          value.textContent = fmt(row[key]) + '%';
+          summary.append(label, value);
+        }
+        for (const [key,value] of [['OOS (tham khảo)', row.outOfSample?.buyCount ? fmt(row.outOfSample.roi)+'%' : row.outOfSample?'Không giao dịch':'N/A'],
+          ['CAGR toàn kỳ',fmt(row.fullPeriod?.cagr)],['Calmar toàn kỳ',fmt(row.fullPeriod?.calmar)],
+          ['Ổn định cục bộ',fmt(row.stability?.localScore)],['Lệnh mua',String(row.buyCount)],
+          ['Ngưỡng CES',fmt(row.flex.threshold)],['BTC giảm tối thiểu',fmt(row.flex.btcDrawdown)+'%']]) {
+          const label = document.createElement('dt');
+          label.textContent = key;
+          const item = document.createElement('dd');
+          item.textContent = value;
+          summary.append(label,item);
+        }
+        const weights = workspace.normalizedWeights(row.flex.dynamic);
+        row.flex.dynamic.forEach((indicator, i) => {
+          if (!indicator.enabled) return;
+          const label = document.createElement('dt');
+          label.textContent = CESDynamic.name(indicator);
+          const value = document.createElement('dd');
+          value.textContent = fmt(weights[i]) + '%';
+          summary.append(label, value);
+        });
+        panel.append(summary);
+      }
       const pre = document.createElement('pre');
       pre.style.whiteSpace = 'pre-wrap';
       pre.textContent = JSON.stringify(row, null, 2);
@@ -92,12 +131,29 @@ function renderAuto(){const {results,selected,done,noTrade,rejected,onlyMDD,only
         localStorage.setItem('mis-ces-trading-rules-v139', JSON.stringify(rules));
         location.href = 'ces_optimizer.html?v=1641';
       };
-      panel.append(title, save, apply, pre);
+      if (workspace) {
+        const raw = document.createElement('details');
+        const label = document.createElement('summary');
+        label.textContent = 'Dữ liệu ứng viên';
+        raw.append(label, pre);
+        panel.prepend(title);
+        panel.append(save, apply, raw);
+      } else panel.append(title, save, apply, pre);
       details.replaceChildren(panel);
-      title.focus();
-      details.scrollIntoView({ block: 'nearest' });
+      if (workspace && selectedResearchCandidate === workspace.candidateId(report,row)) {
+        panel.querySelector('summary')?.setAttribute('tabindex','0');
+      } else title.focus();
     };
   });
+if (workspace && !selectedResearchCandidate && display.length) selectedResearchCandidate = workspace.candidateId(report,display[0]);
+if (workspace && selectedResearchCandidate) {
+  const index = display.findIndex(row => workspace.candidateId(report,row) === selectedResearchCandidate);
+  if (index >= 0) resultsPanel.querySelector('[data-i="' + index + '"]')?.click();
+  else {
+    const previous = workspace.eligibleInSample(report).find(row => workspace.candidateId(report,row) === selectedResearchCandidate);
+    if (previous) details.textContent = 'Cấu hình đã chọn nằm ngoài Top 20 theo mục tiêu này.';
+  }
+}
 document.querySelectorAll('[data-export]').forEach(x=>x.disabled=false);$('exportSize').textContent='Chọn loại báo cáo để xem dung lượng trước khi tải.';$('progress').value=report.partial?100*done/n:100;status(report.partial?'Đã dừng · kết quả một phần':'Hoàn tất nghiên cứu')}
 async function autoStore(value) {
   const coin = value?.coin ?? $('coin').value;
@@ -119,6 +175,7 @@ async function autoStore(value) {
         const version = 'auto-run:' + value.provenance.runId;
         storage.add(value, version);
         storage.put(version, 'auto-asset:' + coin);
+        storage.put(version, 'auto-mode:' + coin + ':' + value.mode);
       } else {
         const pointer = storage.get('auto-asset:' + coin);
         pointer.onsuccess = () => {
@@ -144,6 +201,8 @@ if (workspace) {
     for (const id of ['results','summary','researchAudit','exportSize','candidate-details']) $(id).replaceChildren();
     document.querySelectorAll('[data-export]').forEach(button => { button.disabled = true; });
     $('progress').value = 0;
+    $('rank-objectives').hidden = true;
+    selectedResearchCandidate = undefined;
     status('Chọn phạm vi hoặc khôi phục báo cáo của tài sản này.');
   });
 }

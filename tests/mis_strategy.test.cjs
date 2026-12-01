@@ -97,3 +97,36 @@ test('missing, rejected and legacy runs leave distinct storage evidence', () => 
   assert.equal(legacy.id, 'legacy:0');
   assert.equal(legacy.inSample, undefined);
 });
+
+test('view goal reranks full saved results, preserves IDs and excludes a missing metric', () => {
+  const { strategy } = setup();
+  const { flex, rules } = strategy.read('BTC');
+  const results = Array.from({length: 33}, (_, index) => ({
+    roi: 100-index, mdd: -(40-index), cagr: index || null, mae: -6,
+    flex, rules:rules.A, status:'pass', candidateOrdinal: index, outOfSample:{roi:33-index}
+  }));
+  const report = { coin:'BTC', mode:'A', partial:false, results, searchGoal:'roi',
+    provenance:{runId:'full',indicatorSchema:2} };
+  assert.equal(strategy.ranked(report)[0],results[0]);
+  strategy.setViewGoal(report,'mdd');
+  assert.equal(strategy.ranked(report)[0],results[32]);
+  assert.equal(strategy.observationRows(report)[0].id,'full:is:32');
+  strategy.setViewGoal(report,'cagr');
+  assert.equal(strategy.ranking(report).missing,1);
+  assert.equal(strategy.candidateId(report,results[32]),'full:is:32');
+  assert.equal(report.searchGoal,'roi');
+  assert.equal(report.results[0],results[0]);
+});
+
+test('active copy excludes legacy daily RSI, upgrades Fear frame and rejects MFI above 15%', () => {
+  const { strategy } = setup();
+  const original = strategy.read('BTC');
+  const copy = strategy.active('BTC');
+  assert.ok(original.flex.dynamic.some(row => row.id==='daily'));
+  assert.ok(!copy.flex.dynamic.some(row => row.id==='daily'));
+  assert.equal(copy.flex.dynamic.find(row => row.id==='fear').tf,'1W');
+  const other = { ...copy.flex.dynamic[0],weight:85 };
+  const mfi = { type:'MFI',tf:'1W',p:14,q:20,s:9,window:1,limit:20,op:'le',weight:15,enabled:true };
+  assert.deepEqual(Array.from(strategy.normalizedWeights([other,mfi])), [85,15]);
+  assert.throws(() => strategy.normalizedWeights([other,{...mfi,weight:16}]), /15%/);
+});

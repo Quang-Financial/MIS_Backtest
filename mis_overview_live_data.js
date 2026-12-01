@@ -64,7 +64,7 @@
     return [...confirmedBars, { ...live, provisional: true }];
   }
 
-  const api = { periodAt, parse, accept, merge };
+  const api = { periodAt, parse, accept, merge, isCurrent };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.MISOverviewLiveData = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -44,10 +44,28 @@
     };
   }
 
+  function activeFlex(flex) {
+    const result = copy(flex);
+    result.indicatorSchema = 2;
+    result.dynamic = result.dynamic.filter(row =>
+      !(row.type === 'legacy' && row.id === 'daily') &&
+      !(['RSI', 'RSI/SMA'].includes(row.type) && row.tf === '1D'))
+      .map(row => row.type === 'legacy' && row.id === 'fear'
+        ? { ...row, type: 'Fear', tf: '1W', p: 14, q: 20, s: 9, window: 1,
+          op: 'le', limit: row.hardMax ?? row.points?.[0]?.[0] ?? 20 }
+        : row.type === 'Fear' ? { ...row, tf: '1W' } : row);
+    return result;
+  }
+
+  function active(asset, candidate) {
+    const state = model(asset, candidate);
+    return { ...state, flex: activeFlex(state.flex) };
+  }
+
   function save(asset, draft) {
     const flex = copy(draft.flex);
     for (const row of flex.dynamic) {
-      root.CESDynamic.validate([{ ...row, enabled: true, weight: 1 }]);
+      root.CESDynamic.validate([{ ...row, enabled: true, weight: 1 }], false);
       if (!Number.isFinite(row.weight) || row.weight < 0 || row.weight > 100) throw Error('Trọng số không hợp lệ.');
       if (row.points && (!Array.isArray(row.points) || row.points.length < 2 ||
         !row.points.every(point => Array.isArray(point) && point.length === 2 && point.every(Number.isFinite)))) {
@@ -73,18 +91,54 @@
     return report.partial ? [] : report.results.filter(row => row.status === 'pass');
   }
 
-  function ranked(report) {
-    return eligibleInSample(report).slice(0, 20);
+  const viewGoals = ['roi', 'cagr', 'mdd', 'mae'];
+
+  function candidateId(report, row) {
+    return report.provenance.runId + ':is:' +
+      (row.candidateOrdinal ?? eligibleInSample(report).indexOf(row));
   }
 
-  function observationRows(report) {
+  function viewGoal(report) {
+    if (!report?.provenance?.runId) return 'roi';
+    const value = localStorage.getItem('mis-v190-view:' + report.provenance.runId);
+    return viewGoals.includes(value) ? value : 'roi';
+  }
+
+  function setViewGoal(report, goal) {
+    if (!viewGoals.includes(goal)) throw Error('Mục tiêu xếp hạng không hợp lệ.');
+    localStorage.setItem('mis-v190-view:' + report.provenance.runId, goal);
+    const host = window.parent;
+    host.dispatchEvent(new host.CustomEvent('mis-ranking-view', { detail: { asset: report.coin } }));
+  }
+
+  function ranking(report) {
+    const goal = viewGoal(report);
+    const rows = eligibleInSample(report);
+    const metric = row => ['mdd', 'mae'].includes(goal) ? -Math.abs(row[goal]) : row[goal];
+    const valid = rows.map((row, index) => ({ row, ordinal: row.candidateOrdinal ?? index }))
+      .filter(({ row }) => Number.isFinite(row[goal]));
+    valid.sort((a, b) => metric(b.row) - metric(a.row) || a.ordinal - b.ordinal);
+    return { rows: valid.map(({ row }) => row), missing: rows.length - valid.length, goal };
+  }
+
+  function ranked(report) {
+    return ranking(report).rows.slice(0, 20);
+  }
+
+  function observationRows(report, includeUnranked = false) {
     const { mode, provenance, from, to } = report;
     const inSample = report.audit?.periods?.inSample;
-    return ranked(report).map(({ flex, rules, roi, cagr, mdd, mae }, index) => ({
-      flex, rules, roi, cagr, mdd, mae, mode, inSample, from, to,
+    const rankedRows = ranking(report).rows;
+    const included = includeUnranked ? eligibleInSample(report) : rankedRows;
+    const ranks = new Map(rankedRows.map((row, index) => [row, index + 1]));
+    const ordinals = new Map(eligibleInSample(report).map((row, index) => [row, index]));
+    return included.map(row => ({
+      flex: row.flex, rules: row.rules, roi: row.roi, cagr: row.cagr, mdd: row.mdd, mae: row.mae,
+      mode, inSample, from, to, historical: !provenance.indicatorSchema,
       capital: report.capital, fee: report.fee, slippage: report.slippage,
-      inputMode: provenance.inputMode, rank: index + 1,
-      id: provenance.runId + ':is:' + index, runId: provenance.runId, snapshotId: provenance.snapshotId,
+      inputMode: provenance.inputMode, rank: ranks.get(row) ?? null,
+      id: provenance.runId + ':is:' + (row.candidateOrdinal ?? ordinals.get(row)),
+      runId: provenance.runId, snapshotId: provenance.snapshotId,
     }));
   }
 
@@ -93,7 +147,7 @@
     const { coin, mode, provenance } = report;
     const id = runPrefix(coin) + mode + ':' + provenance.runId;
     if (localStorage.getItem(id) === null) {
-      localStorage.setItem(id, JSON.stringify({ recordedAt: Date.now(), rows: observationRows(report) }));
+      localStorage.setItem(id, JSON.stringify({ recordedAt: Date.now(), rows: observationRows(report, !provenance.indicatorSchema).slice(0, 20) }));
     }
     window.dispatchEvent(new CustomEvent('mis-strategy-change', { detail: { asset: coin, source: 'ranking' } }));
   }
@@ -120,14 +174,16 @@
         request.onerror = () => reject(request.error);
       });
       const latestPromise = read('auto-asset:' + coin).then(key => read(key ?? 'auto-latest'));
-      const [latest, selected] = await Promise.all([
+      const [latest, selected, ...modeReports] = await Promise.all([
         latestPromise, selectedRun ? read('auto-run:' + selectedRun) : undefined,
+        ...['A','B'].map(mode => read('auto-mode:' + coin + ':' + mode).then(pointer => pointer ? read(pointer) : undefined))
       ]);
       const compatible = report => report?.coin === coin && !report.partial && typeof report.provenance?.runId === 'string' &&
         Array.isArray(report.results) && ['A', 'B'].includes(report.mode);
       return {
         latest: compatible(latest) ? latest : undefined,
         selected: compatible(selected) ? selected : undefined,
+        byMode: Object.fromEntries(modeReports.filter(compatible).map(report=>[report.mode,report])),
         unrecognized: Boolean(latest && !compatible(latest)),
       };
     } finally {
@@ -156,5 +212,5 @@
     return { ...state, flex: candidate.flex, rules: { ...state.rules, [candidate.mode]: candidate.rules } };
   }
 
-  root.MISStrategy = { normalizedWeights, rulesFor, read, save, model, record, candidates, candidateInventory, ranked, eligibleInSample, observationRows, readResearchReports };
+  root.MISStrategy = { normalizedWeights, rulesFor, read, save, model, record, candidates, candidateInventory, ranked, eligibleInSample, observationRows, readResearchReports, active, activeFlex, ranking, candidateId, viewGoal, setViewGoal, viewGoals };
 })(globalThis);

@@ -23,7 +23,7 @@ let singleHandoff;
 const library = document.querySelector('#workspace-library');
 const research = document.querySelector('#workspace-research');
 document.getElementById('workspace-config-export').onclick = () => {
-  const value = MISStrategy.read(asset.value);
+  const value = MISStrategy.active(asset.value);
   const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }));
   const link = document.createElement('a');
   link.href = url;
@@ -105,7 +105,7 @@ function renderLibrary() {
   identity.textContent = '';
   weight.textContent = '';
   try {
-    const saved = MISStrategy.read(asset.value).flex;
+    const saved = MISStrategy.active(asset.value).flex;
     const flex = CESAuto.lock(saved);
     config.textContent = 'Phiên bản ' + flex.version + ' · CES ≥ ' + flex.threshold +
       ' · Cấu hình nghiên cứu, chưa duyệt kích hoạt.';
@@ -230,6 +230,22 @@ function refineTool(doc, file) {
   if (file === 'ces_auto.html') {
     const result = get('results').closest('section');
     const setup = get('run').closest('section');
+    const details = doc.createElement('section');
+    const title = doc.createElement('h3');
+    title.textContent = 'Cấu hình đang chọn';
+    const candidateDetails = get('candidate-details');
+    candidateDetails.textContent = 'Chọn một ứng viên để xem chi tiết.';
+    details.append(title, candidateDetails);
+    setup.classList.add('mis-research-settings');
+    result.classList.add('mis-research-results');
+    details.classList.add('mis-research-selection');
+    const grid = doc.createElement('div');
+    grid.className = 'mis-research-grid';
+    setup.before(grid);
+    grid.append(setup, result, details);
+    const style = doc.createElement('style');
+    style.textContent = 'body:has(.mis-research-grid){max-width:none;margin:8px}.mis-research-results th,.mis-research-results td{padding:6px}.mis-research-results td button{color:#07563f;background:transparent;padding-inline:4px}.mis-research-selection dd{margin:0 0 4px;font-weight:700}.mis-research-selection summary{overflow-wrap:anywhere}.mis-research-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.85fr) minmax(0,.72fr);gap:10px;align-items:start}.mis-research-grid>section{min-width:0;margin:0}.mis-research-grid .scroll{overflow:auto}.mis-research-grid button[aria-pressed=true]{background:#06583f;color:#fff}.mis-research-grid button{min-height:44px}.mis-research-grid #rank-objectives button{background:white;color:#142d3b;border:1px solid #c2d2d8}.mis-research-grid #rank-objectives button[aria-pressed=true]{background:#06583f;color:white}.mis-research-grid tbody tr[data-selected]{background:#d8f4e6}.mis-research-grid button:focus-visible{outline:3px solid #176450;outline-offset:2px}@media(max-width:1050px){.mis-research-grid{grid-template-columns:minmax(0,1fr)}}';
+    doc.head.append(style);
     collapse(doc, 'Phương pháp và kiểm toán', [result.querySelector('small'), get('researchAudit')], get('results'));
     const thresholdFields = ['capital','library','import','split']
       .map(id => get(id)?.closest('label'));
@@ -237,9 +253,9 @@ function refineTool(doc, file) {
     collapse(doc, 'Nguồn cấu hình và dữ liệu', [...thresholdFields, get('importStatus')], get('run'));
     if (indicators) indicators.closest('details').open = true;
     result.querySelector('h3').textContent = 'Top 20 qua bộ lọc rủi ro';
-    result.querySelector('small').textContent = 'Xếp hạng theo mục tiêu trong mẫu; chỉ hiện ứng viên đạt giới hạn ngoài mẫu.';
+    result.querySelector('small').textContent = 'Xếp hạng theo mục tiêu trong mẫu. Kết quả ngoài mẫu chỉ dùng để tham khảo.';
     doc.querySelector('h2').hidden = true;
-    doc.querySelector('h3').textContent = 'Không gian tìm kiếm';
+    setup.querySelector('h3').textContent = 'Cài đặt nghiên cứu';
     get('run').textContent = 'Chạy Auto Research';
   }
   if (file === 'ces_optimizer.html') {

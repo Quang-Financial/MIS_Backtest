@@ -263,3 +263,40 @@ iframe{min-height:0;vertical-align:top}
   .overview-signal{grid-template-columns:minmax(8.7rem,1fr) minmax(0,2fr)}
   #overview-score{font-size:clamp(.95rem,1.65vw,1.58rem);white-space:nowrap}
 }
+
+/* V1.9.0 comparison stays above the full-width charts. */
+.mis-scroll { max-width: 100%; overflow-x: auto; }
+.overview-ces-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.overview-ces-pair .overview-score { min-width: 0; width: auto; grid-column: auto; }
+.overview-ces-pair .provisional { background: #e0f5e7; }
+.overview-week-comparison { width: 100%; border-collapse: collapse; margin: 10px 0; }
+.overview-week-comparison caption { text-align: left; font-weight: 700; }
+.overview-week-comparison :is(th,td) { border-bottom: 1px solid #d4e0e7; padding: 5px; text-align: right; }
+.overview-week-comparison :is(th,td):first-child { text-align: left; }
+.overview-action #overview-decision[data-state="buy – đề xuất mua"] { background: #d8f4e6; color: #06583f; }
+.overview-ranked button { min-height: 44px; }
+
+body:has(#workspace-nav a[href="#research"][aria-current]) main { max-width: 1505px; }
+.overview-signal > .overview-ces-pair,
+.overview-signal > .mis-scroll,
+.overview-signal > .overview-gates { grid-column: 1 / -1; min-width: 0; }
+.overview-ces-pair .overview-score { box-sizing: border-box; display: grid; gap: 3px; }
+.overview-ces-pair strong { white-space: nowrap; }
+.overview-ces-pair p { overflow-wrap: anywhere; }
+.overview-week-comparison { font-size: .85rem; }
+.header { background: #092c36; }
+.brand { white-space: nowrap; font-size: clamp(1.05rem, 3vw, 1.75rem); }
+.brand .version { color: inherit; font: inherit; margin: 0; }
+.brand-bars { display: inline-flex; align-items: flex-end; vertical-align: baseline; gap: 3px; height: 1em; }
+.brand-bars i { display: block; width: .22em; border-radius: 2px; background: #84dfa7; }
+.brand-bars i:nth-child(1) { height: 40%; }
+.brand-bars i:nth-child(2) { height: 65%; }
+.brand-bars i:nth-child(3) { height: 95%; }
+@media (min-width: 1051px) {
+  .header { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: clamp(18px, 4vw, 80px); padding: 0 26px; }
+  .masthead { display: contents; }
+  .header .asset { grid-column: 3; grid-row: 1; justify-self: end; }
+  #workspace-nav { grid-column: 2; grid-row: 1; min-width: 320px; }
+  #workspace-nav a { border-radius: 0; }
+  #workspace-nav a[aria-current] { background: none; color: white; border-bottom: 3px solid #a6eac4; }
+}

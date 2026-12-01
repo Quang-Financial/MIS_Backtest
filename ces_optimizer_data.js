@@ -84,7 +84,7 @@ async function fullDaily(coin, volumeByTime = null) {
   const earliest = okx[0]?.t ?? Infinity;
   return [...legacy.filter(row => row.t < earliest), ...okx];
 }
-async function fearDaily(observedByDate = null, announce = true) {
+async function fearDaily(observedByDate = null, announce = true, capture = null) {
   if (announce) status('Đang tải Fear & Greed lịch sử...');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
@@ -93,7 +93,8 @@ async function fearDaily(observedByDate = null, announce = true) {
     if (!response.ok) throw Error('Fear Index HTTP ' + response.status);
     const payload = await response.json();
     if (!Array.isArray(payload.data)) throw Error('Fear Index: phản hồi không hợp lệ');
-    if (observedByDate) {
+    const observedAt = Date.now();
+    if (observedByDate || capture) {
       // Alternative.me provides strings. A blank or null score must never appear as an observed zero.
       const integer = raw => typeof raw === 'number' || (typeof raw === 'string' && /^\d+$/.test(raw.trim()))
         ? Number(raw) : NaN;
@@ -102,7 +103,9 @@ async function fearDaily(observedByDate = null, announce = true) {
         const value = integer(row?.value);
         if (Number.isSafeInteger(timestamp) && timestamp > 0 && timestamp <= 8640000000000 &&
             Number.isInteger(value) && value >= 0 && value <= 100) {
-          observedByDate.set(MISCES.iso(timestamp * 1000), value);
+          observedByDate?.set(MISCES.iso(timestamp * 1000), value);
+          const day = Math.floor(timestamp * 1000 / 86400000) * 86400000;
+          if (day <= observedAt && timestamp * 1000 <= observedAt) capture?.push({ day, value, observedAt });
         }
       }
     }
@@ -147,15 +150,37 @@ async function researchHash(value) {
   return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-async function researchSnapshot(coin, assetBars, btcBars, fear, requestedEnd = Infinity, now = Date.now()) {
+async function researchSnapshot(coin, assetBars, btcBars, fear, requestedEnd = Infinity, now = Date.now(), evidence = null) {
   const day = 86400000;
   const cutoff = Math.min(requestedEnd, Math.floor(now / day) * day - day);
   const closed = bars => bars.filter(row => row.t <= cutoff);
   const aligned = alignSignalData(coin, closed(assetBars), closed(btcBars));
   const sentiment = new Map([...fear].filter(([date]) => date <= MISCES.iso(aligned.end)).sort(([a], [b]) => a.localeCompare(b)));
-  const snapshotId = await researchHash({ schema: 1, coin, cutoff: aligned.end,
-    asset: aligned.a, btc: aligned.b, fear: [...sentiment] });
-  return { ...aligned, fear: sentiment, snapshotId };
+  const schema = evidence ? 2 : 1;
+  const data = evidence ? { observedRows: evidence.observedRows.filter(row => row.observedAt <= now)
+    .sort((a,b) => a.day-b.day || a.observedAt-b.observedAt || a.value-b.value) } : {};
+  if (evidence) sentiment.observedRows = data.observedRows;
+  const snapshotId = await researchHash({ schema, coin, cutoff: aligned.end,
+    asset: aligned.a, btc: aligned.b, fear: [...sentiment], ...data });
+  return { ...aligned, fear: sentiment, snapshotId, ...(evidence ? { schema, ...data } : {}) };
+}
+
+async function buildResearchInput(coin, requestedEnd = Infinity) {
+  const volume = new Map(), observedRows = [];
+  const [prices, fear, reference] = await Promise.all([
+    fullDaily(coin, volume), fearDaily(null, true, observedRows).catch(() => new Map()),
+    coin === 'BTC' ? null : fullDaily('BTC')
+  ]);
+  const bars = volumeBars(prices, volume);
+  return researchSnapshot(coin, bars, reference ?? bars, fear, requestedEnd, Date.now(), { observedRows });
+}
+
+function volumeBars(bars, volume) {
+  return bars.map(bar => {
+    const value = volume.get(bar.t);
+    return { ...bar, v: bar.source?.startsWith('OKX ') && Number.isFinite(value) ? value : null,
+      volumeSource: bar.source?.startsWith('OKX ') ? bar.source : null };
+  });
 }
 
 // A separate database keeps pinned research inputs away from existing reports.
@@ -180,7 +205,7 @@ async function pinnedResearchSnapshot(coin, value) {
 async function restorePinnedResearch(coin, requestedEnd) {
   const saved = await pinnedResearchSnapshot(coin);
   if (!saved || saved.end !== requestedEnd) throw Error('Snapshot đã ghim không khớp tài sản và ngày kết thúc');
-  const restored = await researchSnapshot(coin, saved.a, saved.b, saved.fear, saved.end);
+  const restored = await researchSnapshot(coin, saved.a, saved.b, saved.fear, saved.end, Date.now(), saved.schema === 2 ? { observedRows: saved.observedRows } : null);
   if (restored.snapshotId !== saved.snapshotId) throw Error('Hash snapshot đã ghim không hợp lệ');
   return restored;
 }
