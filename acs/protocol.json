@@ -1,0 +1,18 @@
+{
+  "protocol": "Hybrid V1.2",
+  "eco_mode": "V2.1",
+  "guard_version": "1.0",
+  "status": "ACTIVE",
+  "python_first": true,
+  "delta_only": true,
+  "authorized_autonomy": true,
+  "polling_seconds": 120,
+  "idle_stop_seconds": 300,
+  "background_polling": false,
+  "retry_unchanged_blocker": false,
+  "paid_api_allowed": false,
+  "oauth_expansion_allowed": false,
+  "usage_tracking": true,
+  "production_version": "V1.8.2",
+  "checkpoint": "7307931473"
+}
