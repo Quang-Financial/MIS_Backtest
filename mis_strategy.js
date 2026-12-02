@@ -23,8 +23,8 @@
   }
   const copy = value => structuredClone(value);
 
-  function normalizedWeights(rows) {
-    const total = root.CESDynamic.validate(rows);
+  function normalizedWeights(rows, v2 = false) {
+    const total = root.CESDynamic.validate(rows, !v2);
     const parts = rows.map((row, index) => {
       const share = row.enabled ? row.weight * 10000 / total : 0;
       return { index, units: Math.floor(share), fraction: share % 1 };
@@ -67,6 +67,7 @@
 
   function activeFlex(flex) {
     const result = copy(flex);
+    if (result.strategyVersion === 2) return result;
     result.indicatorSchema = 2;
     result.dynamic = result.dynamic.filter(row =>
       !(row.type === 'legacy' && row.id === 'daily') &&
@@ -76,6 +77,33 @@
           op: 'le', limit: row.hardMax ?? row.points?.[0]?.[0] ?? 20 }
         : row.type === 'Fear' ? { ...row, tf: '1W' } : row);
     return result;
+  }
+
+  function draftV2(asset) {
+    const saved = localStorage.getItem('mis-v200-draft:' + asset);
+    if (saved) return JSON.parse(saved);
+    return adaptV2(read(asset));
+  }
+
+  function adaptV2(state) {
+    const flex = activeFlex(state.flex);
+    if (flex.strategyVersion===2) return {...state,flex};
+    const hardFilters = [
+      {id:'btc-dd',type:'drawdown',limit:Math.max(40, flex.btcDrawdown),enabled:true},
+      {id:'ema200',type:'ema',enabled:true},
+      ...flex.dynamic.filter(row => row.hard).map(row =>
+        ({id:'hard-'+row.id,type:'indicator',indicatorId:row.id,enabled:row.enabled})),
+    ];
+    return {...state,flex:{...flex,strategyVersion:2,hardFilters,
+      dynamic:flex.dynamic.map(row=>({...row,hard:false}))}};
+  }
+
+  function saveV2(asset, state) {
+    root.CESDynamic.validateV2(state.flex);
+    const rules = Object.fromEntries(['A','B'].map(mode=>[mode,rulesFor(mode,state.rules[mode]).rules]));
+    const draft = {flex:copy(state.flex),rules};
+    localStorage.setItem('mis-v200-draft:' + asset, JSON.stringify(draft));
+    return draft;
   }
 
   function active(asset, candidate) {
@@ -120,15 +148,17 @@
       (row.candidateOrdinal ?? eligibleInSample(report).indexOf(row));
   }
 
+  const viewKey = report => (report.v200 ? 'mis-v200-view:' : 'mis-v190-view:') + report.provenance.runId;
+
   function viewGoal(report) {
     if (!report?.provenance?.runId) return 'roi';
-    const value = localStorage.getItem('mis-v190-view:' + report.provenance.runId);
+    const value = localStorage.getItem(viewKey(report));
     return viewGoals.includes(value) ? value : 'roi';
   }
 
   function setViewGoal(report, goal) {
     if (!viewGoals.includes(goal)) throw Error('Mục tiêu xếp hạng không hợp lệ.');
-    localStorage.setItem('mis-v190-view:' + report.provenance.runId, goal);
+    localStorage.setItem(viewKey(report), goal);
     const host = window.parent;
     host.dispatchEvent(new host.CustomEvent('mis-ranking-view', { detail: { asset: report.coin } }));
   }
@@ -156,7 +186,7 @@
     const ordinals = new Map(eligibleInSample(report).map((row, index) => [row, index]));
     return included.map(row => ({
       flex: row.flex, rules: row.rules, roi: row.roi, cagr: row.cagr, mdd: row.mdd, mae: row.mae,
-      mode, inSample, from, to, historical: !provenance.indicatorSchema,
+      mode, inSample, from, to, single: report.v200 === 'single', v200: Boolean(report.v200), historical: !provenance.indicatorSchema,
       capital: report.capital, fee: report.fee, slippage: report.slippage,
       inputMode: provenance.inputMode, rank: ranks.get(row) ?? null,
       id: provenance.runId + ':is:' + (row.candidateOrdinal ?? ordinals.get(row)),
@@ -223,5 +253,5 @@
     return { ...state, flex: candidate.flex, rules: { ...state.rules, [candidate.mode]: candidate.rules } };
   }
 
-  root.MISStrategy = { normalizedWeights, rulesFor, read, save, model, record, candidates, candidateInventory, ranked, eligibleInSample, selection, select, observationRows, readResearchReports, active, activeFlex, ranking, candidateId, viewGoal, setViewGoal, viewGoals };
+  root.MISStrategy = { normalizedWeights, rulesFor, read, save, model, record, candidates, candidateInventory, ranked, eligibleInSample, selection, select, observationRows, readResearchReports, active, activeFlex, adaptV2, draftV2, saveV2, ranking, candidateId, viewGoal, setViewGoal, viewGoals };
 })(globalThis);

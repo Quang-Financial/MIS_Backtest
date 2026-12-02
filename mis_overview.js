@@ -139,22 +139,91 @@ const MISOverview = (() => {
     return bar && { bar: { ...bar, volumeSource: 'OKX ' + coin + '/USDT' }, asOf };
   }
 
-  function renderWeekComparison(confirmed, current) {
-    const comparison = at('week-comparison');
-    const currentByName = new Map((current?.details ?? []).map(row => [row.name, row.a]));
-    const before = new Map((confirmed?.details ?? []).filter(row => row.enabled).map(row => [row.name, row.a]));
-    comparison.replaceChildren();
-    for (const [name, previous] of before) {
-      const value = currentByName.get(name);
-      const change = Number.isFinite(value) && Number.isFinite(previous) ? value - previous : null;
-      const row = element('tr');
-      const heading = element('th', name);
-      heading.scope = 'row';
-      row.append(heading, ...[previous,value,change].map(number =>
-        element('td', Number.isFinite(number) ? format(number) : '—')));
-      comparison.append(row);
-    }
+  let observedFlex;
+  let observedId;
+  let observedLive;
+  let observerSelection;
+
+  function indicatorIdentity(row, index) {
+    return row.id ?? index;
   }
+
+  function renderWeekComparison(confirmed, current) {
+    observedLive=current;
+    const comparison=at('week-comparison');
+    const before=new Map((confirmed?.signal.details ?? []).map((row,i)=>[indicatorIdentity(row,i),row]));
+    const live=new Map((current?.details ?? []).map((row,i)=>[indicatorIdentity(row,i),row]));
+    const rows=(observedFlex?.dynamic ?? []).filter(row=>observedFlex.strategyVersion===2||row.type!=='MFI'||row.weight>0);
+    const displayed=rows.flatMap((indicator,i)=>{
+      if(!indicator.enabled) return [];
+      const id=observedFlex.strategyVersion===2?indicator.id:i;
+      const previous=before.get(id), latest=live.get(id);
+      const row=element('tr');
+      const heading=element('th',CESDynamic.name(indicator));
+      heading.scope='row';
+      row.append(heading);
+      for(const [index,detail] of [previous,latest].entries()){
+        const label=Number.isFinite(detail?.a)?format(detail.a):'N/A';
+        const cell=element('td',label);
+        if(typeof detail?.pass==='boolean'){
+          cell.dataset.result=detail.pass?'Đạt':'Chưa đạt';
+          cell.append(element('small',detail.pass?' · Đạt':' · Chưa đạt'));
+        }
+        if(index===1&&Number.isFinite(detail?.a)) cell.title=indicator.tf==='1D'||indicator.tf==='1M'
+          ?'Giá trị từ nến đã đóng gần nhất':'Giá trị quan sát hiện tại hoặc dữ liệu đã xác minh';
+        row.append(cell);
+      }
+      return [row];
+    });
+    comparison.replaceChildren(...displayed);
+    at('indicator-cutoff').textContent=confirmed?' · Xác nhận '+utc(confirmed.time):' · Chờ mốc xác nhận';
+    const points=readiness(observedFlex,current);
+    at('readiness').textContent=Number.isFinite(points)?format(points)+' / 100':'N/A';
+    renderHypothesis();
+  }
+
+  function readiness(flex, signal) {
+    if(!flex||!signal||flex.strategyVersion!==2)return null;
+    const weights=flex.dynamic.filter(row=>row.enabled&&row.weight>0);
+    const total=weights.reduce((sum,row)=>sum+row.weight,0);
+    if(!total)return null;
+    const details=new Map(signal.details.map(row=>[row.id,row]));
+    let score=0;
+    for(const row of weights){
+      const detail=details.get(row.id);
+      if(typeof detail?.pass!=='boolean'||!Number.isFinite(detail.a))return null;
+      if(row.type==='legacy'){
+        if(!Number.isFinite(detail.points))return null;
+        score+=detail.points;
+        continue;
+      }
+      if(['up','down'].includes(row.op)){
+        if(detail.pass)score+=100*row.weight/total;
+        continue;
+      }
+      const {a,b,close}=detail;
+      if(!Number.isFinite(b))return null;
+      let scale=1,width=10;
+      if(['EMA','SMA','BB'].includes(row.type)){scale=b/100;width=5;}
+      if(row.type==='MACD'){scale=close/100;width=1;}
+      if(!Number.isFinite(scale)||scale<=0)return null;
+      const le=row.op==='le';
+      if(['RSI','MFI','Fear','ADX'].includes(row.type))width=Math.min(width,le?100-b:b);
+      const degree=width>0?Math.max(0,1-Math.max(0,(le?a-b:b-a)/scale)/width):Number(detail.pass);
+      score+=100*row.weight/total*degree;
+    }
+    return score;
+  }
+
+  function renderHypothesis() {
+    const fresh=observedLive&&Number.isFinite(observedLive.score);
+    const enabled=at('hypothesis').checked;
+    at('hypothesis-result').textContent=enabled
+      ? !fresh?'Giả định: chưa đủ dữ liệu Live.'
+        : 'Giả định: '+(observedLive.score>=observedFlex.threshold?'đạt':'chưa đạt')+' ngưỡng điểm CES.'
+      :'';
+  }
+  at('hypothesis').addEventListener('change',renderHypothesis);
 
   function updateProvisional() {
     clearTimeout(liveExpiry);
@@ -436,6 +505,7 @@ const MISOverview = (() => {
   }
 
   function candidateTitle(candidate) {
+    if (candidate?.single) return 'Single Test';
     return candidate ? (candidate.rank ? 'Top ' + candidate.rank + ' – ' : '') + 'CES-' + candidate.mode + (candidate.historical ? ' · Lịch sử' : '') : 'Cấu hình đang soạn';
   }
 
@@ -457,12 +527,22 @@ const MISOverview = (() => {
     const sequence = ++reportRequest;
     try {
       const runId = selectedReportRun(coin);
-      const reports = await MISStrategy.readResearchReports(coin, runId).catch(() => null);
+      const [legacy,journal] = await Promise.all([
+        MISStrategy.readResearchReports(coin, runId).catch(() => null),
+        MISV200Journal.read(coin).catch(() => null),
+      ]);
       if (coin !== asset || ticket !== request || sequence !== reportRequest) return;
       if (runId !== selectedReportRun(coin)) return syncObservation(coin, { recalculateMarket });
 
-      observationReports = reports ?? {};
-      reportReadFailed = !reports || reports.unrecognized === true;
+      observerSelection=journal?.selection?.id ?? MISStrategy.selection(coin);
+      const rankedRuns=(journal?.runs ?? []).map(entry=>entry.run)
+        .filter(report=>MISStrategy.eligibleInSample(report).length);
+      const selected=rankedRuns.find(report=>report.provenance.runId===journal?.selection?.runId);
+      const latest=selected??rankedRuns[0]??legacy?.latest;
+      const byMode={...legacy?.byMode};
+      for(const report of rankedRuns.slice().reverse())byMode[report.mode]=report;
+      observationReports={...legacy,latest,selected:selected??legacy?.selected,byMode};
+      reportReadFailed=!journal&&!legacy||legacy?.unrecognized===true;
       // Resolve the mode at render time. The user can switch it during the read.
       if (recalculateMarket && currentSnapshot) recalculate(currentSnapshot);
       else renderConfiguration(renderCandidates());
@@ -493,10 +573,10 @@ const MISOverview = (() => {
     const { byMode = {} } = observationReports;
     const sourceReports = [...new Set([latest,selected,...Object.values(byMode)].filter(Boolean))];
     const allSavedRows = sourceReports.flatMap(report => MISStrategy.observationRows(report, true));
-    const savedId = MISStrategy.selection(coin);
+    const savedId = observerSelection;
     const saved = [...allSavedRows, ...entries].find(row => row.id === savedId);
     const modes = [...new Set([...(latest ? [latest.mode] : []), ...entries.map(row => row.mode),
-      ...(saved ? [saved.mode] : [])])];
+      ...Object.keys(byMode), ...(saved ? [saved.mode] : [])])];
     const mode = observationMode ?? saved?.mode ?? modes[0];
     const first = entries.find(row => row.mode === mode);
     const report = latest?.mode === mode ? latest : byMode[mode] ?? (selected?.mode === mode ? selected : undefined);
@@ -506,7 +586,7 @@ const MISOverview = (() => {
     const ranked = report ? MISStrategy.ranking(report) : null;
     at('ranking-label').textContent = 'Top 15' + (ranked ? ' · Theo ' + ranked.goal.toUpperCase() : '');
     at('ranking-coverage').textContent = ranked?.missing ? ranked.missing + ' ứng viên thiếu chỉ số.' : '';
-    const candidate = saved?.mode === mode && saved ? saved : savedId === null ? visible[0] : undefined;
+    const candidate = saved?.mode === mode ? saved : undefined;
     const archived = candidate && !visible.some(row => row.id === candidate.id);
     const modeSelect = at('mode');
     modeSelect.replaceChildren(...modes.map(value => new Option('CES-' + value, value)));
@@ -521,17 +601,18 @@ const MISOverview = (() => {
       const selected = row.id === candidate?.id;
       const marker = element('span', selected ? '✓' : '');
       marker.setAttribute('aria-hidden', 'true');
-      const label = historical ? 'Cấu hình đã lưu' : 'Top ' + row.rank;
+      const label = row.single ? 'Single Test' : historical ? 'Cấu hình đã lưu' : 'Top ' + row.rank;
       button.append(marker, label);
       button.type = 'button';
       button.setAttribute('aria-pressed', String(selected));
       button.title = candidateTitle(row) + ' · Run ' + row.runId;
-      button.addEventListener('click', () => {
+      button.addEventListener('click', async () => {
         if (asset !== coin) return;
-        MISStrategy.select(coin, row.id);
-        if (currentSnapshot) recalculate(currentSnapshot);
-        else renderConfiguration(renderCandidates());
-        document.querySelector('.overview-ranked [aria-pressed="true"]')?.focus();
+        try {
+          await MISV200Journal.select(coin,row.id,row.v200?row.runId:null);
+        } catch(error) {
+          if(asset===coin)status(error.message);
+        }
       });
       cell.append(button);
       tr.append(cell, ...['roi', 'mdd', 'mae'].map(key => element('td', metric(row[key]))));
@@ -552,7 +633,6 @@ const MISOverview = (() => {
       : 'Không có ứng viên hợp lệ.' + missingSelection + (runCount || latest
         ? ' Có lượt đã lưu, nhưng không có ứng viên đủ điều kiện để hiển thị.'
         : ' Chưa có lượt trong bảng xếp hạng đã lưu của trình duyệt này.');
-    if (candidate && savedId === null) MISStrategy.select(coin, candidate.id);
     return candidate;
   }
 
@@ -581,12 +661,17 @@ const MISOverview = (() => {
     if (candidate) at('observation-config').textContent = title;
     at('kpis').replaceChildren();
     at('kpis').hidden = !candidate;
-    const weights = MISStrategy.normalizedWeights(state.flex.dynamic);
-    const legacyFrames = { weekly: '1W', daily: '1D', fear: '1D', ema: '1W', base: '1W' };
-    at('weights').replaceChildren(...state.flex.dynamic.flatMap((row, i) => row.enabled && !(historical && row.type === 'legacy' && row.id === 'daily') &&
-      !(historical && ['RSI','RSI/SMA'].includes(row.type) && row.tf === '1D')
-      ? [element('li', CESDynamic.name(row) + ' · ' + (row.type === 'legacy' ? legacyFrames[row.id] + ' · ' : '') + metric(weights[i]))] : []));
-    at('weight-total').textContent = '(Tổng trọng số: ' + metric(weights.reduce((sum, weight) => sum + weight, 0)) + ')';
+    const id=candidate?.id??null;
+    if(id!==observedId){
+      at('hypothesis').checked=false;
+      observedId=id;
+      confirmedEntry=null;
+    }
+    observedFlex=state.flex;
+    at('indicator-selection').textContent=candidate?.single?'Single Test':
+      candidate?.rank?'Top '+candidate.rank:candidate?'Cấu hình đã chọn':'Cấu hình đang soạn';
+    at('hypothesis-control').hidden=!state.flex.hardFilters?.some(filter=>filter.enabled);
+    renderWeekComparison(confirmedEntry,null);
     at('rules').replaceChildren();
     at('rules').hidden = !candidate;
     at('next').textContent = '—';
@@ -644,12 +729,17 @@ const MISOverview = (() => {
     at('gate-dd').textContent = gate(dd, signal.btcDD <= -flex.btcDrawdown) + ' · ≥ ' + flex.btcDrawdown + '%';
     at('gate-ema').textContent = flex.belowEMA200 ? gate(ema, signal.close < signal.ema200) : 'Bộ lọc tắt';
     at('gate-score').textContent = gate(score, signal.score >= flex.threshold) + ' · ≥ ' + flex.threshold;
-    const additional = signal.details.filter(item => item.enabled && item.hard);
+    const v2=flex.strategyVersion===2;
+    at('gate-dd').closest('li').hidden=v2;
+    at('gate-ema').closest('li').hidden=v2;
+    const additional = v2 ? signal.filters.map(filter=>({...filter,name:filter.type==='ema'?'Đóng tuần dưới EMA200W':
+      filter.type==='drawdown'?'Drawdown BTC ≥ '+filter.limit+'%':
+      signal.details.find(row=>row.id===filter.indicatorId)?.name})) : signal.details.filter(item => item.enabled && item.hard);
     at('hard-gates').hidden = !additional.length;
     at('hard-gates').replaceChildren(element('strong', 'Bộ lọc bắt buộc'), ...additional.map(item => element('div', item.name + ' · ' + gate(typeof item.pass === 'boolean', item.pass))));
     const conditions = [
-      ['Drawdown BTC', dd, signal.btcDD <= -flex.btcDrawdown],
-      ...(flex.belowEMA200 ? [['Giá dưới EMA200W', ema, signal.close < signal.ema200]] : []),
+      ...(!v2 ? [['Drawdown BTC', dd, signal.btcDD <= -flex.btcDrawdown]] : []),
+      ...(!v2 && flex.belowEMA200 ? [['Giá dưới EMA200W', ema, signal.close < signal.ema200]] : []),
       ['Ngưỡng CES', score, signal.score >= flex.threshold],
       ...additional.map(item => [item.name, typeof item.pass === 'boolean', item.pass]),
     ];
@@ -670,7 +760,7 @@ const MISOverview = (() => {
     at('required').textContent = format(flex.threshold) + ' / 100';
     at('missing').textContent = !stale && score ? format(Math.max(0, flex.threshold - signal.score)) : '—';
     status(stale ? 'Dữ liệu nến đã cũ.' : score ? 'Đã cập nhật dữ liệu xác nhận.' : 'Thiếu dữ liệu chỉ báo.');
-    const hardPass = signal.btcDD <= -flex.btcDrawdown && signal.close < signal.ema200 &&
+    const hardPass = v2 ? additional.every(item=>item.pass===true) : signal.btcDD <= -flex.btcDrawdown && signal.close < signal.ema200 &&
       signal.details.every(item => !item.enabled || !item.hard || item.pass);
     at('eligibility').textContent = stale || !score || !dd || !ema ? 'Chưa đủ dữ liệu mới'
       : signal.valid ? 'Điều kiện nghiên cứu đạt' : 'Điều kiện nghiên cứu chưa đạt';
@@ -797,10 +887,14 @@ const MISOverview = (() => {
   }
 
   function reset() {
-    for (const field of ['config-summary', 'weight-total', 'next', 'allocation']) at(field).textContent = '—';
+    observedFlex=observedId=observedLive=observerSelection=null;
+    at('hypothesis').checked=false;
+    at('hypothesis-control').hidden=true;
+    at('hypothesis-result').textContent='';
+    at('readiness').textContent='N/A';
+    for (const field of ['config-summary', 'next', 'allocation']) at(field).textContent = '—';
     at('rows').replaceChildren();
     at('archived').hidden = true;
-    at('weights').replaceChildren();
     at('rules').hidden = true;
     at('condition-list').replaceChildren();
     at('hard-gates').hidden = true;

@@ -300,3 +300,8 @@ body:has(#workspace-nav a[href="#research"][aria-current]) main { max-width: 150
   #workspace-nav a { border-radius: 0; }
   #workspace-nav a[aria-current] { background: none; color: white; border-bottom: 3px solid #a6eac4; }
 }
+
+.overview-week-comparison td[data-result="Đạt"] { color: #086549; }
+.overview-week-comparison td[data-result="Chưa đạt"] { color: #a32832; }
+.overview-week-comparison td small { display: block; }
+#workspace-v200-journal details { margin: .5rem 0; }

@@ -85,3 +85,66 @@ test('UTC date contract rejects gaps, duplicates, reverse order and off-midnight
   assert.throws(() => zoneEvidence([{ ...bar(0), t: t + 60000 }]), /00:00 UTC/);
   assert.doesNotThrow(() => zoneEvidence([bar(0), bar(1)]));
 });
+
+const v200Day = 864e5;
+const v200Start = Date.UTC(2020,0,6);
+const v200Bars = Array.from({length:220*7}, (_,i) => {
+  const c = 100+i/10;
+  return {t:v200Start+i*v200Day,o:c,h:c,l:c,c,v:100+i,volumeSource:'fixture'};
+});
+const v200Rsi = {id:'rsi',type:'RSI',tf:'1D',p:7,q:14,s:9,window:1,op:'le',limit:35,weight:100,enabled:true};
+const v200Flex = {...CESLibrary.RA01.flex, strategyVersion:2, dynamic:[v200Rsi], hardFilters:[], threshold:0};
+test('V2 optional strategic filters preserve score validity separation and daily RSI',()=>{
+  const flex={...v200Flex,dynamic:[{...v200Rsi,op:'ge'}]};
+  const read = f => [...CESDynamic.signals(v200Bars,v200Bars,new Map(),{flex:f}).signals].at(-1)[1];
+  assert.equal(read(flex).valid,true);
+  const blocked=read({...flex,hardFilters:[{id:'g',type:'ema',enabled:true}]});
+  assert.equal(blocked.score,100);
+  assert.equal(blocked.valid,false);
+  assert.equal(read(v200Flex).details[0].id,'rsi');
+  assert.equal(read(v200Flex).score,0);
+});
+test('MFI 100 percent and ID uniqueness are V2-only',()=>{
+  const row={...v200Rsi,type:'MFI'};
+  assert.equal(CESDynamic.validateV2({...v200Flex,dynamic:[row]}),100);
+  assert.throws(()=>CESDynamic.validate([row]),/15%/);
+  assert.throws(()=>CESDynamic.validateV2({...v200Flex,dynamic:[row,row]}),/ID/);
+});
+test('search is deterministic and preserves unchecked groups and base rules',()=>{
+  const settings={limit:{enabled:true,values:[35,45]}};
+  const first=CESAuto.variantsV2(v200Flex,100,163,settings);
+  assert.deepEqual(first,CESAuto.variantsV2(v200Flex,100,163,settings));
+  assert.deepEqual(first.map(c=>c.dynamic[0].limit).sort(),[35,45]);
+  assert.deepEqual(first[1],{...v200Flex,dynamic:[{...v200Rsi,limit:45}]});
+  assert.deepEqual(CESAuto.variantsV2(v200Flex,100,163,{}),[v200Flex]);
+});
+
+test('V2 keeps the simulator trade, fee, DCA, sell and equity paths for identical inputs', () => {
+  const flex={...v200Flex,dynamic:[{...v200Rsi,op:'ge'}]};
+  const cfg={flex,capital:10000,fee:0.13,slippage:0.07,rules:rules('B')};
+  const sample=v200Bars.slice(-160);
+  const data=new Map();
+  const official=CESDynamic.signals(v200Bars,v200Bars,data,cfg).signals;
+  const engine=MISCES.simulateCustom(sample,official,cfg,'B');
+  const single=CESAuto.evaluate(v200Bars,v200Bars,data,sample,cfg,'B');
+  assert.ok(single.buyCount>0);
+  assert.deepEqual(single.trades,engine.trades);
+  assert.deepEqual(single.equity,engine.equity);
+  assert.equal(single.final,engine.final);
+  const cutoff=sample.at(-1).t;
+  const extended=[...v200Bars,{...v200Bars.at(-1),t:cutoff+v200Day,c:1e6,h:1e6}];
+  const later=CESDynamic.signals(extended,extended,data,cfg).signals;
+  for(const [time,signal] of official)if(time<=cutoff)assert.deepEqual(later.get(time),signal);
+});
+
+test('V2 scalar predicate includes the exact threshold and ID ties stay independent', () => {
+  const flex={...v200Flex,dynamic:[
+    {...v200Rsi,limit:100,weight:10},
+    {...v200Rsi,id:'other-rsi',p:14,limit:99.99,weight:30},
+  ]};
+  const last=[...CESDynamic.signals(v200Bars,v200Bars,new Map(),{flex}).signals].at(-1)[1];
+  assert.deepEqual(last.details.map(r=>[r.id,r.a,r.pass,r.points]),[['rsi',100,true,25],['other-rsi',100,false,0]]);
+  assert.equal(last.score,25);
+  assert.equal(CESDynamic.validateV2({...flex,dynamic:[flex.dynamic[0],{...flex.dynamic[1],enabled:false}]}),10);
+  assert.throws(()=>CESDynamic.validateV2({...flex,dynamic:flex.dynamic.map(row=>({...row,enabled:false}))}),/trọng số dương/);
+});

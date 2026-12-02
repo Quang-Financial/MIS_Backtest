@@ -22,6 +22,96 @@ const evidencePanel = document.querySelector('#workspace-research-evidence');
 let singleHandoff;
 const library = document.querySelector('#workspace-library');
 const research = document.querySelector('#workspace-research');
+const journalPanel = document.querySelector('#workspace-v200-journal');
+let journalRequest = 0;
+let autoHandoff;
+let savedSingle;
+function journalButton(label, action) {
+  const button=document.createElement('button');
+  button.type='button';
+  button.textContent=label;
+  button.onclick=action;
+  return button;
+}
+function renderSavedSingle(frame) {
+  if (!savedSingle || !frame.contentWindow.MISSingleTest) return;
+  const run=savedSingle;
+  savedSingle=null;
+  frame.contentWindow.MISSingleTest.openSaved(run);
+}
+function renderSavedAuto(frame) {
+  if (!autoHandoff || !frame.contentWindow.MISAutoV200) return;
+  const run=autoHandoff;
+  autoHandoff=null;
+  frame.contentWindow.MISAutoV200.open(run);
+}
+async function renderJournal() {
+  if (!journalPanel.open || activeScreen!=='research') return;
+  const sequence=++journalRequest, coin=asset.value;
+  const list=document.querySelector('#workspace-v200-runs');
+  const feedback=document.querySelector('#workspace-v200-status');
+  const expanded=new Set([...list.querySelectorAll('details[open]')].map(node=>node.dataset.run));
+  try {
+    const {runs,selection}=await MISV200Journal.read(coin);
+    if(sequence!==journalRequest||coin!==asset.value||activeScreen!=='research')return;
+    list.replaceChildren();
+    if(!runs.length)list.textContent='Chưa có lượt V2.0.0 đã lưu.';
+    for(const {run,savedAt} of runs) {
+      const id=run.provenance.runId;
+      const rows=MISStrategy.eligibleInSample(run);
+      const drawer=document.createElement('details');
+      drawer.dataset.run=id;
+      const summary=document.createElement('summary');
+      const mode=run.v200==='single'?'Single Test':'Auto Research';
+      summary.textContent=mode+' · '+coin+' · CES-'+run.mode+' · '+new Date(savedAt).toLocaleString('vi-VN');
+      drawer.append(summary);
+      drawer.addEventListener('toggle',()=>{
+        if(!drawer.open||drawer.childElementCount>1)return;
+        const info=document.createElement('p');
+        info.textContent=run.from+' → '+run.to+' · '+rows.length+' cấu hình · '+id.slice(0,8);
+        drawer.append(info,journalButton('Mở kết quả',()=>{
+          if(run.v200==='single'){
+            savedSingle=run;
+            openScreen('research','ces_optimizer.html');
+          }else{
+            autoHandoff=run;
+            openScreen('research','ces_auto.html');
+          }
+        }));
+        if(rows.length){
+          const select=document.createElement('select');
+          select.setAttribute('aria-label','Ứng viên đã lưu');
+          const ranking=MISStrategy.ranking(run).rows;
+          const ranked=new Map(ranking.map((row,index)=>[row,index+1]));
+          select.replaceChildren(...[...ranking,...rows.filter(row=>!ranked.has(row))].map(row=>
+            new Option(run.v200==='single'?'Single Test':ranked.has(row)?'Top '+ranked.get(row)+' · #'+(row.candidateOrdinal+1)
+              :'Chưa xếp hạng · #'+(row.candidateOrdinal+1),MISStrategy.candidateId(run,row))));
+          if(selection?.runId===id)select.value=selection.id;
+          drawer.append(select,journalButton('Chọn cho Tổng quan',async()=>{
+            try {await MISV200Journal.select(coin,select.value,id);feedback.textContent='Đã chọn cấu hình cho Tổng quan.';}
+            catch(error){feedback.textContent=error.message;}
+          }));
+        }
+        const remove=journalButton('Xóa lượt',async()=>{
+          if(!confirm('Xóa lượt đã lưu khỏi nhật ký trên thiết bị này?'))return;
+          try{await MISV200Journal.remove(coin,id);feedback.textContent='Đã xóa lượt.';}
+          catch(error){feedback.textContent=error.message;}
+        });
+        if(selection?.runId===id){remove.disabled=true;remove.title='Hãy chọn cấu hình khác trước khi xóa.';}
+        drawer.append(remove);
+      });
+      drawer.open=expanded.has(id);
+      list.append(drawer);
+    }
+  }catch(error){
+    if(coin===asset.value&&sequence===journalRequest) feedback.textContent=error.message;
+  }
+}
+journalPanel.addEventListener('toggle',renderJournal);
+window.MISV200={
+  save: MISV200Journal.save,
+  openSettings:()=>openScreen('research','ces_optimizer.html'),
+};
 document.getElementById('workspace-config-export').onclick = () => {
   const value = MISStrategy.active(asset.value);
   const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }));
@@ -57,9 +147,9 @@ configFile.onchange = async () => {
     const value = JSON.parse(text);
     if (value.mode === 'A' || value.mode === 'B') {
       const { rules } = MISStrategy.read(coin);
-      MISStrategy.save(coin, { flex: value.flex, rules: { ...rules, [value.mode]: value.rules } });
+      MISStrategy.saveV2(coin, MISStrategy.adaptV2({flex:value.flex,rules:{...rules,[value.mode]:value.rules}}));
     } else {
-      MISStrategy.save(coin, value);
+      MISStrategy.saveV2(coin, MISStrategy.adaptV2(value));
     }
     if (current()) configStatus.textContent = 'Đã nhập bản nghiên cứu ' + coin + '.';
   } catch (error) {
@@ -105,7 +195,7 @@ function renderLibrary() {
   identity.textContent = '';
   weight.textContent = '';
   try {
-    const saved = MISStrategy.active(asset.value).flex;
+    const saved = MISStrategy.draftV2(asset.value).flex;
     const flex = CESAuto.lock(saved);
     config.textContent = 'Phiên bản ' + flex.version + ' · CES ≥ ' + flex.threshold +
       ' · Cấu hình nghiên cứu, chưa duyệt kích hoạt.';
@@ -118,12 +208,14 @@ function renderLibrary() {
         identity.textContent = 'Mã cấu hình nghiên cứu: ' + digest.slice(0, 12);
         identity.title = digest;
       }).catch(() => { if (identity.renderTag === tag) identity.textContent = 'Chưa tạo được mã cấu hình.'; });
-    for (const text of ['Drawdown BTC ≥ ' + flex.btcDrawdown + '%', 'Giá đóng tuần dưới EMA200W']) {
+    for (const text of flex.hardFilters.filter(filter=>filter.enabled).map(filter=>filter.type==='drawdown'
+      ?'Drawdown BTC ≥ '+filter.limit+'%':filter.type==='ema'?'Giá đóng tuần dưới EMA200W':
+      CESDynamic.name(flex.dynamic.find(row=>row.id===filter.indicatorId)))) {
       const item = document.createElement('li');
       item.textContent = text;
       gates.append(item);
     }
-    const normalized = MISStrategy.normalizedWeights(flex.dynamic);
+    const normalized = MISStrategy.normalizedWeights(flex.dynamic,true);
     const total = 100;
     weight.textContent = 'Tổng trọng số đang bật: ' + total + ' · điểm chuẩn hóa trên 100.';
     const legacyFrame = {weekly:'1W',daily:'1D',ema:'1W',fear:'1D',base:'1W'};
@@ -261,9 +353,7 @@ function refineTool(doc, file) {
   if (file === 'ces_optimizer.html') {
     doc.querySelector('h2').hidden = true;
     get('run').textContent = 'Chạy một cấu hình';
-    get('threshold').closest('section').append(Object.assign(doc.createElement('small'), {
-      textContent: 'Để đối chiếu với Auto Research, lần chạy áp dụng khóa BTC giảm tối thiểu 40% và đóng tuần dưới EMA200.',
-    }));
+
   }
   if (file === 'ces_history.html') {
     collapse(doc, 'Phương pháp kiểm chứng', [get('run').closest('section').querySelector('h3 + p')]);
@@ -396,7 +486,11 @@ function frameFor(route, container = frames) {
       }
     });
     syncAsset(doc);
-    if (route.file === 'ces_optimizer.html') deliverSingleHandoff(frame);
+    if (route.file === 'ces_optimizer.html') {
+      deliverSingleHandoff(frame);
+      renderSavedSingle(frame);
+    }
+    if (route.file === 'ces_auto.html') renderSavedAuto(frame);
   });
   frame.src = route.file;
   views.set(route.file, frame);
@@ -460,8 +554,13 @@ function render(requested) {
   if (frame) {
     syncAsset(frame.contentDocument);
     frame.dispatchEvent(new Event('workspace-visible'));
-    if (selected.file === 'ces_optimizer.html') deliverSingleHandoff(frame);
+    if (selected.file === 'ces_optimizer.html') {
+      deliverSingleHandoff(frame);
+      renderSavedSingle(frame);
+    }
+    if (selected.file === 'ces_auto.html') renderSavedAuto(frame);
   }
+  if(researching)renderJournal();
 }
 
 asset.addEventListener('change', () => {
@@ -471,6 +570,7 @@ asset.addEventListener('change', () => {
 window.addEventListener('mis-strategy-change', event => {
   if (event.detail.asset !== asset.value) return;
   if (!library.hidden) renderLibrary();
+  renderJournal();
   if (event.detail.source !== 'ranking') {
     views.get('ces_optimizer.html')?.contentWindow.dispatchEvent(new Event('mis-strategy-change'));
   }

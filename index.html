@@ -17,6 +17,7 @@
   <script defer src="./ces_auto_core.js"></script>
   <script defer src="./ces_library.js"></script>
   <script defer src="./ces_optimizer_data.js"></script>
+  <script defer src="./mis_v200_journal.js"></script>
   <script defer src="./mis_research_workspace.js"></script>
   <script defer src="./mis_indicators.js"></script>
   <script defer src="./mis_indicator_settings.js"></script>
@@ -32,7 +33,7 @@
 <body>
   <header class="header">
     <div class="masthead">
-      <div class="brand" aria-label="My Investment System"><span class="brand-bars" aria-hidden="true"><i></i><i></i><i></i></span> MIS <span class="version">V1.9.1</span></div>
+      <div class="brand" aria-label="My Investment System"><span class="brand-bars" aria-hidden="true"><i></i><i></i><i></i></span> MIS <span class="version">V2.0.0</span></div>
       <label class="asset">Tài sản <select id="workspace-asset" aria-label="Tài sản">
         <option>BTC</option><option>ETH</option><option>BNB</option><option>SOL</option>
         <option>LINK</option><option>AVAX</option><option>SUI</option><option>OKB</option>
@@ -49,6 +50,11 @@
       <div id="workspace-tools" aria-label="Công cụ của màn hình"></div>
     </div>
     <div id="workspace-research-frames"></div>
+    <details id="workspace-v200-journal" class="mis-disclosure">
+      <summary>Nhật ký kết quả đã lưu</summary>
+      <p id="workspace-v200-status" role="status"></p>
+      <div id="workspace-v200-runs"></div>
+    </details>
     <details id="workspace-configuration" hidden>
       <summary>Cấu hình dùng chung và nhập/xuất JSON</summary>
     <section id="workspace-library" aria-label="Thư viện cấu hình" hidden>
@@ -101,11 +107,8 @@
             <div class="overview-score"><span>Tuần trước · Đã xác nhận</span><strong id="overview-score">— / 100</strong><p id="overview-gap">Còn thiếu điểm: —</p></div>
             <div class="overview-score provisional"><span>Tuần hiện tại (Live) · Tạm tính</span><strong id="overview-live-ces">— / 100</strong><p id="overview-live-coverage" role="status">Chờ dữ liệu có thời điểm xác minh.</p></div>
           </div>
-          <div class="mis-scroll"><table class="overview-week-comparison">
-            <caption>Chi tiết chỉ báo</caption>
-            <thead><tr><th scope="col">Chỉ báo</th><th scope="col">Tuần trước</th><th scope="col">Live</th><th scope="col">Thay đổi</th></tr></thead>
-            <tbody id="overview-week-comparison"></tbody>
-          </table></div>
+          <p><strong>Mức độ đáp ứng quan sát</strong> <output id="overview-readiness">N/A</output>
+            <small>Chỉ tham khảo, không dùng để ra tín hiệu BUY.</small></p>
           <ol id="overview-gates" class="overview-gates">
             <li>Drawdown BTC <strong id="overview-gate-dd">Chờ dữ liệu</strong></li>
             <li>Giá đóng tuần dưới EMA200W <strong id="overview-gate-ema">Chờ dữ liệu</strong></li>
@@ -115,8 +118,13 @@
           <div class="overview-selected">
             <h3 id="overview-selected-title">Cấu hình đang soạn</h3>
             <dl id="overview-kpis" class="overview-kpis" hidden></dl>
-            <h4>Bộ chỉ báo <span id="overview-weight-total"></span></h4>
-            <ul id="overview-weights" class="overview-weights"></ul>
+            <div class="mis-scroll"><table class="overview-week-comparison">
+              <caption>Bộ chỉ báo <small id="overview-indicator-cutoff"></small></caption>
+              <thead><tr><th scope="col">Chỉ báo</th><th scope="col" id="overview-indicator-selection">Cấu hình đang soạn</th><th scope="col">Live</th></tr></thead>
+              <tbody id="overview-week-comparison"></tbody>
+            </table></div>
+            <label id="overview-hypothesis-control" hidden><input type="checkbox" id="overview-hypothesis"> Xem giả định bỏ qua bộ lọc chiến lược</label>
+            <p id="overview-hypothesis-result"></p>
             <div id="overview-rules" class="overview-rules" hidden></div>
             <p id="overview-config-summary"></p>
           </div>
