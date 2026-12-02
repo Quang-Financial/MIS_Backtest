@@ -271,17 +271,19 @@ iframe{min-height:0;vertical-align:top}
 .overview-ces-pair .provisional { background: #e0f5e7; }
 .overview-indicator-heading { margin: .75rem 0 .4rem; }
 .overview-indicator-heading small { font-weight: 400; }
-.overview-indicator-cards {
-  display: flex; flex-wrap: wrap; gap: .45rem; padding: 0; margin: 0 0 .65rem;
-  list-style: none;
+.overview-indicator-groups {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  align-items: start; gap: .7rem; margin-bottom: .65rem;
 }
-.overview-indicator-cards li {
-  display: flex; flex: 1 1 10rem; flex-wrap: wrap; align-items: baseline; gap: .15rem .55rem;
-  min-width: 0; max-width: 14rem; padding: .42rem .6rem; border: 1px solid #d4e0e7;
-  border-radius: 8px; background: #f7fafb; font-size: .875rem;
+#workspace-overview .overview-indicator-groups table {
+  min-width: 0; border-collapse: collapse; font-size: .875rem; font-variant-numeric: tabular-nums;
 }
-.overview-indicator-cards li > span { white-space: nowrap; }
-.overview-indicator-cards li > strong { flex-basis: 100%; overflow-wrap: anywhere; }
+#workspace-overview .overview-indicator-groups :is(th, td) {
+  padding: .35rem .25rem; border-bottom: 1px solid #d4e0e7; text-align: right;
+}
+.overview-indicator-groups thead { background: #edf5f8; }
+.overview-indicator-groups th:first-child { text-align: left; overflow-wrap: anywhere; }
+.overview-indicator-groups td { white-space: nowrap; }
 .overview-action #overview-decision[data-state="buy – đề xuất mua"] { background: #d8f4e6; color: #06583f; }
 .overview-ranked button { min-height: 44px; }
 

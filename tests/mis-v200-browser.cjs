@@ -67,7 +67,9 @@ async function run(browser,width){
     await page.locator('#overview-confirmed-label').filter({hasText:'CES_Top 1'}).waitFor();
     await page.locator('#overview-score').filter({hasText:'100 / 100'}).waitFor();
     assert.equal(await page.locator('#overview-live-ces').textContent(),'— / 100');
-    assert.equal(await page.locator('#overview-week-comparison li:first-child span').count(),2);
+    const comparison = page.locator('#overview-week-comparison');
+    assert.deepEqual(await comparison.locator('thead th').allTextContents(), ['', 'Top 1', 'Live']);
+    assert.equal(await comparison.locator('tbody tr:first-child td').count(), 2);
     await page.locator('#overview-rows button').nth(1).click();
     await page.locator('#overview-confirmed-label').filter({hasText:'CES_Top 2'}).waitFor();
     await page.locator('#overview-score').filter({hasText:'100 / 100'}).waitFor();
@@ -100,7 +102,7 @@ async function run(browser,width){
     block=false;
     await page.locator('#overview-refresh').click();
     await page.locator('#overview-refresh-status[data-state="success"]').waitFor();
-    assert.ok((await page.locator('#overview-week-comparison li').first().textContent()).includes('RSI'));
+    assert.ok((await page.locator('#overview-week-comparison tbody tr').first().textContent()).includes('RSI'));
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({width,save:'manual',asset:'BTC',autoRows:25,singleTrades:singleData.results[0].trades.length,offlineOverview:'PASS',deletionProtected:true,persistence:true}));

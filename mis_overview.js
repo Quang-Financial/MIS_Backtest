@@ -159,16 +159,32 @@ const MISOverview = (() => {
     const displayed=rows.flatMap((indicator,i)=>{
       if(!indicator.enabled) return [];
       const id=observedFlex.strategyVersion===2?indicator.id:i;
-      const card = element('li');
-      card.append(element('strong', CESDynamic.name(indicator)));
-      for (const [label, detail] of [[observedLabel, before.get(id)], ['Live', live.get(id)]]) {
-        const value = element('span', label + ' ');
-        value.append(element('b', Number.isFinite(detail?.a) ? format(detail.a) : '—'));
-        card.append(value);
+      const row = element('tr');
+      const label = CESDynamic.name(indicator).replace(/ +1([DWM])$/, '($1)');
+      const name = element('th', label);
+      name.scope = 'row';
+      row.append(name);
+      for (const detail of [before.get(id), live.get(id)]) {
+        row.append(element('td', format(detail?.a)));
       }
-      return [card];
+      return [row];
     });
-    comparison.replaceChildren(...displayed);
+
+    const groups = [[], []];
+    displayed.forEach((row, index) => groups[index % groups.length].push(row));
+    const tables = groups.filter(group => group.length).map(group => {
+      const table = element('table');
+      const heading = table.createTHead().insertRow();
+      for (const label of ['', observedLabel, 'Live']) {
+        const cell = element('th', label);
+        cell.scope = 'col';
+        if (!label) cell.setAttribute('aria-label', 'Chỉ báo');
+        heading.append(cell);
+      }
+      table.createTBody().append(...group);
+      return table;
+    });
+    comparison.replaceChildren(...tables);
     at('indicator-cutoff').textContent=confirmed?' · Xác nhận '+utc(confirmed.time):' · Chờ mốc xác nhận';
     const points=readiness(observedFlex,current);
     at('readiness').textContent=Number.isFinite(points)?format(points)+' / 100':'N/A';
