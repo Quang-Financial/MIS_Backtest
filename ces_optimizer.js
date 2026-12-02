@@ -12,7 +12,21 @@ const standalone = workspaceStore ? {} : standaloneResearchDraft();
 Object.assign(base,CESShared.common(),standalone.flex);$('threshold').value=base.threshold;$('drawdown').value=base.btcDrawdown;$('emaGate').value=base.belowEMA200?'1':'0';
 let rows=CESDynamic.legacy(base);try{const x=JSON.parse(localStorage.getItem('mis-ces-dynamic-v150'));if(Array.isArray(x))rows=x}catch{};
 if (standalone.flex?.dynamic) rows=clone(standalone.flex.dynamic);
-function render(){const shares=workspaceStore?workspaceStore.normalizedWeights(rows,true):[]; $('params').innerHTML=rows.map((r,i)=>`<div class="paramrow"><label><input type="checkbox" data-on="${i}" ${r.enabled?'checked':''}><span><b>${esc(CESDynamic.name(r))}</b>${workspaceStore?'<small> · '+esc(predicate(r))+' · '+fmtWeight(shares[i])+'% (gốc '+r.weight+')</small>':''}</span></label><button data-edit="${i}" aria-label="Sửa chỉ báo">✎</button><button data-remove="${i}" aria-label="Xóa chỉ báo" class="specbtn">×</button></div>`).join('');document.querySelectorAll('[data-on]').forEach(e=>e.onchange=()=>{rows[+e.dataset.on].enabled=e.checked;try{persist()}catch(error){loadWorkspaceConfig();status(error.message)}});document.querySelectorAll('[data-edit]').forEach(e=>e.onclick=()=>edit(+e.dataset.edit));document.querySelectorAll('[data-remove]').forEach(e=>e.onclick=()=>{if(confirm('Xóa chỉ báo?')){rows.splice(+e.dataset.remove,1);try{persist()}catch(error){loadWorkspaceConfig();status(error.message)}}});update()}
+function render() {
+  const shares = workspaceStore ? workspaceStore.normalizedWeights(rows, true) : [];
+  const params = rows.map((row, i) => {
+    const toggle = `<input type="checkbox" aria-label="Bật ${esc(CESDynamic.name(row))}" data-on="${i}" ${row.enabled ? 'checked' : ''}>`;
+    const name = `<b>${esc(CESDynamic.name(row))}</b>`;
+    const edit = `<button data-edit="${i}" aria-label="Sửa chỉ báo">✎</button>`;
+    const remove = `<button data-remove="${i}" aria-label="Xóa chỉ báo" class="specbtn">×</button>`;
+    return workspaceStore
+      ? `<tr><td>${toggle}</td><th scope="row">${name}<br><small>${esc(predicate(row))}</small></th><td>${fmtWeight(shares[i])}%</td><td>${edit}</td><td>${remove}</td></tr>`
+      : `<div class="paramrow"><label>${toggle}<span>${name}</span></label>${edit}${remove}</div>`;
+  }).join('');
+  $('params').innerHTML = workspaceStore
+    ? '<table><thead><tr><th>Bật</th><th>Chỉ báo / Điều kiện</th><th>W</th><th>Sửa</th><th>Xóa</th></tr></thead><tbody>' + params + '</tbody></table>'
+    : params;
+  document.querySelectorAll('[data-on]').forEach(e=>e.onchange=()=>{rows[+e.dataset.on].enabled=e.checked;try{persist()}catch(error){loadWorkspaceConfig();status(error.message)}});document.querySelectorAll('[data-edit]').forEach(e=>e.onclick=()=>edit(+e.dataset.edit));document.querySelectorAll('[data-remove]').forEach(e=>e.onclick=()=>{if(confirm('Xóa chỉ báo?')){rows.splice(+e.dataset.remove,1);try{persist()}catch(error){loadWorkspaceConfig();status(error.message)}}});update()}
 function predicate(row) {
   const op = {le:'≤',ge:'≥',up:'Cắt lên',down:'Cắt xuống'}[row.op];
   if (row.type==='legacy') return row.points ? row.points.map(([x,y])=>x+'→'+y).join(', ') : row.weeks+' tuần';
@@ -41,7 +55,7 @@ function loadWorkspaceConfig(){
   const options = workspaceStore.candidates(coin);
   if (candidate && !options.some(row => row.id === candidate.id)) options.unshift(candidate);
   $('single-config').replaceChildren(new Option('Bản đang soạn', ''), ...options.map(row =>
-    new Option('CES-' + row.mode + ' · #' + row.rank + ' · ' + row.runId.slice(0, 8), row.id)));
+    new Option('CES-' + row.mode + (row.rank ? ' · #' + row.rank : ' · Đã lưu') + ' · ' + row.runId.slice(0, 8), row.id)));
   $('single-config').value = candidate?.id ?? '';
   const {flex}=settings(coin);
   Object.assign(base,flex);
@@ -62,6 +76,7 @@ $('ind_type').onchange=()=>{const t=$('ind_type').value;const defaults={MFI:[14,
 function edit(i){const old=rows[i],r=old?.type==='legacy'?{type:({weekly:'RSI',daily:'RSI',ema:'EMA',fear:'Fear',base:'RSI/SMA'})[old.id],tf:old.id==='daily'||old.id==='fear'?'1D':'1W',p:old.id==='ema'?20:14,q:old.id==='ema'?50:14,s:9,window:old.weeks||1,limit:old.hardMax??old.points?.[0]?.[0]??30,op:old.points?'le':'up',weight:old.weight,hard:old.hard,enabled:old.enabled}:old||{type:'EMA',tf:'1W',p:14,q:20,s:9,window:1,limit:30,op:'up',weight:25,hard:false,enabled:true};for(const k of ['type','tf','p','q','s','window','limit','op','weight','band'])$('ind_'+k).value=r[k]??'lower';$('ind_hard').checked=!!r.hard;$('ind_note').value=old?.note||'';$('ind_type').disabled=old?.type==='legacy';$('indError').textContent='';refreshIndicatorFields();const legacy=old?.type==='legacy';const help=$('ind_legacy_help');help.hidden=!legacy;if(legacy){for(const field of ['tf','p','q','s','op','band'])$('ind_'+field).closest('label').hidden=true;$('ind_limit').closest('label').hidden=!old.points;$('ind_window').closest('label').hidden=Boolean(old.points);if(old.points)$('ind_limit').closest('label').firstChild.textContent='Giới hạn bộ lọc cứng';help.textContent=old.points?'Điểm tuyến tính theo các mốc: '+old.points.map(([x,y])=>x+' → '+y).join(', '):'Điểm theo giao cắt trong số tuần đã chọn.';}const editorCoin=$('coin').value;$('indDialog').showModal();$('indSave').onclick=()=>{try{if(workspaceStore&&$('coin').value!==editorCoin)throw Error('Tài sản đã đổi. Mở lại chỉ báo.');const n={id:old?.id||crypto.randomUUID(),enabled:r.enabled,hard:!workspaceStore&&$('ind_hard').checked};for(const k of ['type','tf','op','band'])n[k]=$('ind_'+k).value;for(const k of ['p','q','s','window','limit','weight'])n[k]=Number($('ind_'+k).value);for(const [k,v] of Object.entries({p:14,q:20,s:9,window:1,limit:30}))if($('ind_'+k).closest('label').hidden)n[k]=v;if(old?.type==='legacy'){n.type='legacy';n.points=old.points;n.weeks=old.points?old.weeks:n.window;n.hardMax=old.points?n.limit:old.hardMax;}n.note=$('ind_note').value;const next=rows.slice();if(i<0)next.push(n);else next[i]=n;if(!workspaceStore)CESDynamic.validate(next);const previous=rows;rows=next;try{persist()}catch(error){rows=previous;throw error}$('indDialog').close()}catch(e){$('indError').textContent=e.message}}}
 $('addIndicator').onclick=()=>edit(-1);$('resetIndicators').onclick=()=>{if(confirm('Khôi phục bộ chỉ báo mặc định?')){rows=workspaceStore?workspaceStore.draftV2($('coin').value).flex.dynamic:CESDynamic.legacy(base);persist()}};render();
 function invalidateResult() {
+  if ($('single-tested')) $('single-tested').textContent = 'Chạy Single Test hoặc mở một lượt đã lưu.';
   runGeneration++;
   last = null;
   pendingV2 = null;
@@ -97,19 +112,22 @@ if (workspaceStore) {
     openSaved(run) {
       const result=run.results[0];
       this.open({...result,coin:run.coin,mode:run.mode,inputMode:run.provenance.inputMode,
-        snapshotId:run.provenance.snapshotId});
+        snapshotId:run.provenance.snapshotId,runId:run.provenance.runId,
+        id:workspaceStore.candidateId(run,result)});
       for(const [key,value] of [['ROI',result.roi],['CAGR',result.cagr],['MDD',result.mdd],['MAE',result.mae],['Lệnh mua',result.buyCount]]){
         const row=document.createElement('p');
         row.textContent=key+': '+fmt(value)+(key==='Lệnh mua'?'':'%');
         $('results').append(row);
       }
+      showTested(run, true);
       if(result.equity?.length)renderEquity(result.equity);
       if(result.trades?.length){
         const trades=document.createElement('details'), title=document.createElement('summary'), content=document.createElement('pre');
         title.textContent='Giao dịch đã lưu';
         content.textContent=JSON.stringify(result.trades,null,2);
         trades.append(title,content);
-        $('results').append(trades);
+        trades.dataset.testedEvidence = '';
+        ($('single-tested') ?? $('results')).append(trades);
       }
       status('Đang xem kết quả đã lưu.');
     },
@@ -144,6 +162,14 @@ function visibleJournal() {
     return [];
   }
 }function journal(){const rows=visibleJournal();$('journal').innerHTML=rows.length?rows.map(({entry:r,index})=>`<article><b>${esc(r.coin)} · CES-${esc(r.mode)} · ROI ${fmt(r.roi)}%</b><p>${esc(r.from)} → ${esc(r.to)} · MDD ${fmt(r.mdd)}% · Mua ${r.buyCount}</p><small>${esc(summary(r.flex))}</small><br><small>CES ≥ ${r.flex.threshold}; BTC DD ≥ ${r.flex.btcDrawdown}%</small><br><small>${r.rules?esc(CESRules.summary(r.rules)):"Quy tắc mặc định cũ"}</small>${index===null?'':`<p><button data-del="${index}">Xóa</button></p>`}</article>`).join(''):'Chưa có lần chạy được lưu.';document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{if(confirm('Xóa lần chạy này?')){const a=readJournal(journalKey);a.splice(+b.dataset.del,1);localStorage.setItem(journalKey,JSON.stringify(a));journal()}})}journal();
+function showTested(run, saved) {
+  const host = $('single-tested');
+  if (host) {
+    const evidence = [...host.querySelectorAll(':scope > [data-tested-evidence]')];
+    window.parent.MISV200.renderTested(host, run, run.results[0], saved);
+    host.append(...evidence);
+  }
+}
 $('save').onclick=async()=>{if(!last)return;
 if(workspaceStore){
   const pending=pendingV2;
@@ -151,14 +177,14 @@ if(workspaceStore){
   $('save').disabled=true;
   try {
     await window.parent.MISV200.save(pending.run,pending.snapshot);
-    if(pending===pendingV2) status('Đã lưu vào nhật ký.');
+    if(pending===pendingV2) { showTested(pending.run, true); status('Đã lưu vào nhật ký.'); }
   } catch(error) {
     if(pending===pendingV2){$('save').disabled=false;status('Không lưu được: '+error.message);}
   }
   return;
 }
 try{const a=readJournal();a.unshift(last);localStorage.setItem(journalKey,JSON.stringify(a));$('save').disabled=true;journal();status('Đã lưu vào nhật ký.')}catch(e){status('Không lưu được: '+e.message)}};
-$('run').onclick=async()=>{if(busy)return;const generation=++runGeneration;busy=true;last=null;pendingV2=null;$('save').disabled=true;$('run').disabled=true;$('results').textContent='';try{const flex=workspaceStore?window.parent.CESAuto.lock(config()):config(),coin=$('coin').value,mode=$('mode').value,capital=+$('capital').value,fee=+$('fee').value,slippage=+$('slip').value,from=$('from').value,to=$('to').value,f=Date.parse(from+'T00:00:00Z'),t=Date.parse(to+'T00:00:00Z');if(!(f<t&&capital>0&&fee>=0&&fee<100&&slippage>=0&&slippage<100))throw Error('Ngày/vốn/phí không hợp lệ');const rules=CESRules.get(mode);
+$('run').onclick=async()=>{if(busy)return;const generation=++runGeneration;busy=true;last=null;pendingV2=null;if($('single-tested')) $('single-tested').textContent='Đang chạy Single Test…';$('save').disabled=true;$('run').disabled=true;$('results').textContent='';try{const flex=workspaceStore?window.parent.CESAuto.lock(config()):config(),coin=$('coin').value,mode=$('mode').value,capital=+$('capital').value,fee=+$('fee').value,slippage=+$('slip').value,from=$('from').value,to=$('to').value,f=Date.parse(from+'T00:00:00Z'),t=Date.parse(to+'T00:00:00Z');if(!(f<t&&capital>0&&fee>=0&&fee<100&&slippage>=0&&slippage<100))throw Error('Ngày/vốn/phí không hợp lệ');const rules=CESRules.get(mode);
 const usesPinned = workspaceStore && $('usePinned').checked;
 const inputMode = usesPinned ? 'pinned' : 'network';
 const expectedSnapshot = !candidate?.historical && candidate?.to === to && candidate.inputMode === inputMode
@@ -173,8 +199,25 @@ const cagr=r.cagr??100*(Math.pow(r.final/capital,365.25*day/(bars.at(-1).t-bars[
   const result={...last,status:'pass',candidateOrdinal:0,equity:r.equity,trades:r.trades};
   pendingV2={snapshot,run:{...last,v200:'single',version:'2.0.0',selected:[result],results:[result],all:[result],requested:1,done:1,partial:false,
     audit:{periods:{inSample:[from,to]}},provenance:{runId:crypto.randomUUID(),snapshotId:snapshot.snapshotId,indicatorSchema:2,inputMode}}};
+  showTested(pendingV2.run, false);
   renderEquity(r.equity);
-}$('results').insertAdjacentHTML('beforeend',analytics(r,sig,flex,f,t,cfg.rules));$('save').disabled=false;status('Hoàn tất 1 lần test.')}catch(e){if(generation===runGeneration)status('Lỗi: '+e.message)}finally{busy=false;$('run').disabled=false}};
+}renderAnalytics(r,sig,flex,f,t,cfg.rules);$('save').disabled=false;status('Hoàn tất 1 lần test.')}catch(e){if(generation===runGeneration)status('Lỗi: '+e.message)}finally{busy=false;$('run').disabled=false}};
+
+function renderAnalytics(result, signals, flex, from, to, rules) {
+  const html = analytics(result, signals, flex, from, to, rules);
+  const host = $('single-tested');
+  if (!host) {
+    $('results').insertAdjacentHTML('beforeend', html);
+    return;
+  }
+  const detail = document.createElement('details');
+  detail.dataset.testedEvidence = '';
+  const summary = document.createElement('summary');
+  summary.textContent = 'Kiểm toán điều kiện và giao dịch';
+  detail.append(summary);
+  detail.insertAdjacentHTML('beforeend', html);
+  host.append(detail);
+}
 
 function renderEquity(equity) {
   if (equity.length < 2) return;
@@ -206,7 +249,17 @@ function renderEquity(equity) {
     else ctx.lineTo(x, y);
   });
   ctx.stroke();
-  $('results').append(heading, canvas);
+  const host = $('single-tested');
+  if (!host) {
+    $('results').append(heading, canvas);
+    return;
+  }
+  const detail = document.createElement('details');
+  detail.dataset.testedEvidence = '';
+  const summary = document.createElement('summary');
+  summary.textContent = heading.textContent;
+  detail.append(summary, canvas);
+  host.append(detail);
 }
 
 function analytics(r,sig,c,f,t,rules){

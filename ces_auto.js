@@ -3,11 +3,12 @@ const workspace = window.parent !== window ? window.parent.MISStrategy : null;
 let assetRevision = 0;
 let pendingSnapshot;
 let selectedResearchCandidate;
+let savedVisualRun;
 const fmt=x=>Number.isFinite(x)?x.toLocaleString('vi-VN',{maximumFractionDigits:2}):'—';$('to').value=new Date(Date.now()-day).toISOString().slice(0,10);$('stop').onclick=()=>{stopped=true;status('Đang dừng sau cấu hình hiện tại…')};$('import').onchange=async()=>{try{const x=JSON.parse(await $('import').files[0].text());if(!x.flex||!x.rules)throw Error('Cần JSON ứng viên có flex và rules');CESDynamic.validate(x.flex.dynamic);MISCES.validateRules(x.rules);if(![x.flex.threshold,x.flex.btcDrawdown].every(v=>Number.isFinite(v)&&v>=0&&v<=100))throw Error('Ngưỡng không hợp lệ');imported=x;$('importStatus').textContent='Đã nhập ứng viên';}catch(e){imported=null;$('importStatus').textContent=e.message}};$('run').onclick=async()=>{if(busy)return;
 const revision = assetRevision;
 const isCurrentAsset = () => revision === assetRevision;
 const runStatus = message => { if (isCurrentAsset()) status(message); };
-busy=true;stopped=false;report=null;pendingSnapshot=null;
+busy=true;stopped=false;report=null;pendingSnapshot=null;savedVisualRun=null;
 if(workspace) $('v200-save').disabled=true;
 selectedResearchCandidate=undefined;$('run').disabled=true;$('stop').disabled=false;document.querySelectorAll('[data-export]').forEach(x=>x.disabled=true);$('researchAudit').replaceChildren();$('candidate-details').replaceChildren();$('exportSize').textContent='';$('results').textContent='';$('summary').textContent='';$('rank-objectives').hidden=true;$('progress').value=0;try{const coin=$('coin').value,mode=$('mode').value,from=$('from').value,to=$('to').value,f=Date.parse(from+'T00:00:00Z'),t=Date.parse(to+'T00:00:00Z'),capital=+$('capital').value,fee=+$('fee').value,slippage=+$('slip').value,mdd=+$('mdd').value,mae=+$('mae').value,goal=$('goal').value,n=+$('count').value;if(!(f<t&&capital>0&&fee>=0&&fee<100&&slippage>=0&&slippage<100&&mdd>=0&&mdd<=100&&mae>=0&&mae<=100))throw Error('Kiểm tra ngày, vốn, phí và giới hạn rủi ro');const research=workspace?"v200":$("research").value;if(research==='grid'&&mode!=='A')throw Error('RA01 Sensitivity chỉ hỗ trợ CES-A');const shared=workspace?.draftV2(coin) ?? standaloneResearchDraft();const originalBase=workspace?shared.flex:research==='grid'?CESLibrary.RA01.flex:imported?.flex||shared?.flex||CESShared.load();const base=CESAuto.lock(workspace?workspace.activeFlex(originalBase):originalBase);let saved={};try{saved=JSON.parse(localStorage.getItem('mis-ces-trading-rules-v139')||'{}')}catch{}const rules=(workspace?shared.rules[mode]:research==='grid'?CESLibrary.RA01.rules:imported?.rules)||shared?.rules?.[mode]||saved[mode]||{buy:mode==='A'?[{drop:0,pct:100}]:[{drop:0,pct:30},{drop:10,pct:30},{drop:20,pct:40}],sell:[{gain:100,pct:25},{gain:200,pct:40}],trail:15};MISCES.validateRules(rules);const usePinned=$('usePinned').checked;
 const splitInput = $('split').value;
@@ -70,6 +71,18 @@ function renderAuto(){const {results,selected,done,noTrade,rejected,onlyMDD,only
       button.onclick = () => { workspace.setViewGoal(report, button.value); renderAuto(); };
     }
   }if(workspace&&display.length)$('summary').textContent+=' · Hiển thị '+display.length+'/'+workspace.eligibleInSample(report).length+' ứng viên đạt trong mẫu';$('results').innerHTML='<table><thead><tr><th>Top</th><th>CES</th><th>ROI IS</th><th>CAGR IS</th><th>MDD</th><th>MAE</th><th>OOS (tham khảo)</th><th>MFI</th><th>Ghi chú</th></tr></thead><tbody>'+display.map((r,i)=>`<tr><td>${i+1}${r.baseline?' (gốc)':''}</td><td><button type="button" data-i="${i}" aria-label="Xem ứng viên hạng ${i+1}">CES-${mode}${String((r.candidateOrdinal??i)+1).padStart(2,"0")}</button></td><td class="${r.roi>=0?'positive':'negative'}">${fmt(r.roi)}%</td><td>${fmt(r.cagr)}%</td><td class="negative">${fmt(r.mdd)}%</td><td class="negative">${fmt(r.mae)}%</td><td>${!r.outOfSample || !Number.isFinite(r.outOfSample.roi)?'N/A · Thiếu dữ liệu':!r.outOfSample.buyCount?'Không giao dịch':fmt(r.outOfSample.roi)+'%'}</td><td>${workspace?fmt(workspace.normalizedWeights(r.flex.dynamic).reduce((sum,weight,i)=>sum+(r.flex.dynamic[i].type==='MFI'?weight:0),0))+'%':'—'}</td><td>${workspace&&!report.provenance.indicatorSchema?'Lịch sử':'—'}</td></tr>`).join('')+'</tbody></table>';if(workspace&&!display.length)$('results').textContent='Không có ứng viên hợp lệ.';
+  if (workspace && display.length) {
+    const table = $('results').querySelector('table');
+    for (const tr of table.rows) {
+      const cells = [...tr.cells];
+      if (tr.parentElement.tagName === 'TBODY') {
+        const button = cells[1].querySelector('button');
+        button.textContent = 'Top ' + cells[0].textContent.trim().split(' ')[0];
+        cells[0].replaceChildren(button);
+      }
+      for (const idx of [1, 6, 7, 8]) cells[idx].remove();
+    }
+  }
   const resultsPanel = $('results');
   const details = $('candidate-details');
   details.replaceChildren();
@@ -88,45 +101,23 @@ function renderAuto(){const {results,selected,done,noTrade,rejected,onlyMDD,only
     const index = Number(button.dataset.i);
     const row = display[index];
     button.onclick = () => {
-      const panel = document.createElement('details');
-      panel.open = true;
+      const panel = document.createElement(workspace ? 'div' : 'details');
+      if (!workspace) panel.open = true;
       const title = document.createElement('summary');
       title.textContent = 'Cấu hình #' + (index + 1) + ' · ' + coin + ' CES-' + mode;
       if (workspace) selectedResearchCandidate = workspace.candidateId(report,row);
       for (const sibling of resultsPanel.querySelectorAll('[data-selected]')) sibling.removeAttribute('data-selected');
       button.closest('tr').setAttribute('data-selected', '');
       if (workspace) {
-        const summary = document.createElement('dl');
-        for (const key of ['roi', 'cagr', 'mdd', 'mae']) {
-          const label = document.createElement('dt');
-          label.textContent = key.toUpperCase();
-          const value = document.createElement('dd');
-          value.textContent = fmt(row[key]) + '%';
-          summary.append(label, value);
-        }
-        for (const [key,value] of [['OOS (tham khảo)', row.outOfSample?.buyCount ? fmt(row.outOfSample.roi)+'%' : row.outOfSample?'Không giao dịch':'N/A'],
-          ['CAGR toàn kỳ',fmt(row.fullPeriod?.cagr)],['Calmar toàn kỳ',fmt(row.fullPeriod?.calmar)],
-          ['Ổn định cục bộ',fmt(row.stability?.localScore)],['Lệnh mua',String(row.buyCount)],
-          ['Ngưỡng CES',fmt(row.flex.threshold)],['BTC giảm tối thiểu',fmt(row.flex.btcDrawdown)+'%']]) {
-          const label = document.createElement('dt');
-          label.textContent = key;
-          const item = document.createElement('dd');
-          item.textContent = value;
-          summary.append(label,item);
-        }
-        const weights = workspace.normalizedWeights(row.flex.dynamic,row.flex.strategyVersion===2);
-        row.flex.dynamic.forEach((indicator, i) => {
-          if (!indicator.enabled) return;
-          const label = document.createElement('dt');
-          label.textContent = CESDynamic.name(indicator);
-          const value = document.createElement('dd');
-          const operator={le:'≤',ge:'≥',up:'Cắt lên',down:'Cắt xuống'}[indicator.op];
-          const predicate=['RSI','MFI','Fear','ADX'].includes(indicator.type)?operator+' '+indicator.limit
-            : indicator.type==='legacy'?'Theo tham số gốc':operator+(['up','down'].includes(indicator.op)?' · '+indicator.window+' nến':'');
-          value.textContent = predicate+' · '+fmt(weights[i]) + '%';
-          summary.append(label, value);
-        });
-        panel.append(summary);
+        window.parent.MISV200.renderTested(panel, report, row, report === savedVisualRun);
+        const oos = document.createElement('details');
+        const label = document.createElement('summary');
+        label.textContent = 'Kết quả ngoài mẫu';
+        const value = document.createElement('p');
+        value.textContent = row.outOfSample?.buyCount ? 'ROI ' + fmt(row.outOfSample.roi) + '%' :
+          row.outOfSample ? 'Không giao dịch' : 'Thiếu dữ liệu';
+        oos.append(label, value);
+        panel.append(oos);
       }
       const pre = document.createElement('pre');
       pre.style.whiteSpace = 'pre-wrap';
@@ -150,7 +141,6 @@ function renderAuto(){const {results,selected,done,noTrade,rejected,onlyMDD,only
         const label = document.createElement('summary');
         label.textContent = 'Dữ liệu ứng viên';
         raw.append(label, pre);
-        panel.prepend(title);
         panel.append(save, apply, raw);
       } else panel.append(title, save, apply, pre);
       details.replaceChildren(panel);
@@ -238,25 +228,84 @@ restoreAuto.onclick = async () => {
 };
 $('run').after(restoreAuto);
 
+function typeSearchOptions() {
+  const fields = [
+    ['Ngưỡng chỉ báo', ['limit']],
+    ['Chu kỳ và tham số', ['p', 'q', 's']],
+    ['Khung thời gian', ['tf']],
+    ['Trọng số', ['weight']],
+    ['Tổ hợp và bộ lọc', ['combination', 'hardFilters']],
+    ['Ngưỡng CES', ['threshold']],
+  ];
+  for (const [label, keys] of fields) {
+    const fieldset = document.createElement('fieldset');
+    const legend = document.createElement('legend');
+    legend.textContent = label;
+    const rows = keys.map(key => document.querySelector('[data-v200-search="' + key + '"]'));
+    rows[0].before(fieldset);
+    fieldset.append(legend, ...rows);
+  }
+  for (const original of document.querySelectorAll('#v200-search-scope [data-values]')) {
+    const group = original.closest('[data-v200-search]').dataset.v200Search;
+    const label = original.getAttribute('aria-label');
+    const values = original.value.split(',').map(value => value.trim());
+    original.removeAttribute('data-values');
+    const list = document.createElement('div');
+    list.className = 'mis-scope-values';
+    if (group === 'tf') {
+      const select = document.createElement('select');
+      select.multiple = true;
+      select.size = 3;
+      select.dataset.values = '';
+      select.setAttribute('aria-label', label);
+      for (const frame of ['1D', '1W', '1M']) select.add(new Option(frame, frame, false, values.includes(frame)));
+      list.append(select);
+    } else {
+      const addValue = value => {
+        const entry = document.createElement('div');
+        const input = document.createElement('input');
+        input.type = 'number';
+        input.step = 'any';
+        input.value = value;
+        input.dataset.values = '';
+        input.setAttribute('aria-label', label);
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.textContent = 'Xóa giá trị';
+        remove.onclick = () => entry.remove();
+        entry.append(input, remove);
+        list.insertBefore(entry, add);
+      };
+      const add = document.createElement('button');
+      add.type = 'button';
+      add.textContent = 'Thêm giá trị';
+      add.onclick = () => addValue('');
+      list.append(add);
+      values.forEach(addValue);
+    }
+    original.replaceWith(list);
+  }
+}
+
 function readSearchScope(){
   return Object.fromEntries([...document.querySelectorAll('[data-v200-search]')].filter(row=>row.querySelector('input').checked).map(row=>{
     const group=row.dataset.v200Search;
-    const select=row.querySelector('select');
+    const select=row.querySelector('select:not([data-values])');
     const id=select?.value;
     if(group==='combination'){
       const ids=[...select.selectedOptions].map(option=>option.value);
       if(!ids.length||ids.length>8)throw Error('Chọn từ 1 đến 8 chỉ báo để thử tổ hợp.');
       return [group,{enabled:true,ids,values:Array.from({length:2**ids.length},(_,index)=>index)}];
     }
-    const input=row.querySelector('[data-values]');
-    const types=['combination','hardFilters'].includes(group);
-    const values=types?[false,true]:input.value.split(',').map(value=>{
-      if(!value.trim()) throw Error('Phạm vi tìm kiếm trống.');
-      return group==='tf'?value.trim().toUpperCase():Number(value);
-    });
-    if(group==='tf'&&values.some(value=>!['1D','1W','1M'].includes(value))) throw Error('Khung thời gian cần là 1D, 1W hoặc 1M.');
-    if(!types&&group!=='tf'&&values.some(value=>!Number.isFinite(value))) throw Error('Phạm vi số không hợp lệ.');
-    if(row.querySelector('select')&&!id) throw Error('Chưa chọn chỉ báo hoặc bộ lọc cần tối ưu.');
+    const types = group === 'hardFilters';
+    const inputs = [...row.querySelectorAll('[data-values]')];
+    const values = types ? [false, true] : group === 'tf'
+      ? [...inputs[0].selectedOptions].map(option => option.value)
+      : inputs.map(input => input.valueAsNumber);
+    if (!values.length || (!types && group !== 'tf' && values.some(value => !Number.isFinite(value)))) {
+      throw Error('Nhập đầy đủ giá trị hợp lệ cho phạm vi tìm kiếm.');
+    }
+    if (select && !id) throw Error('Chưa chọn chỉ báo hoặc bộ lọc cần tối ưu.');
     return [group,{enabled:true,id,values}];
   }));
 }
@@ -264,7 +313,7 @@ function refreshSearchScope(){
   if(!workspace)return;
   const {flex}=workspace.draftV2($('coin').value);
   for(const row of document.querySelectorAll('[data-v200-search]')){
-    const select=row.querySelector('select');
+    const select=row.querySelector('select:not([data-values])');
     if(!select)continue;
     const before=[...select.selectedOptions].map(option=>option.value);
     const group=row.dataset.v200Search;
@@ -287,6 +336,7 @@ function refreshSearchScope(){
 }
 if(workspace){
   $('count').replaceChildren(...[100,500,1000].map(count=>new Option(count,count)));
+  typeSearchOptions();
   $('v200-search-scope').hidden=false;
   $('v200-save').hidden=false;
   for(const id of ['research','library','import']) $(id).closest('label').hidden=true;
@@ -299,7 +349,7 @@ if(workspace){
     $('v200-save').disabled=true;
     try {
       await window.parent.MISV200.save(run,snapshot);
-      if(report===run) status('Đã lưu vào nhật ký.');
+      if(report===run) { savedVisualRun = run; renderAuto(); status('Đã lưu vào nhật ký.'); }
     } catch(error){
       if(report===run){$('v200-save').disabled=false;status('Không lưu được: '+error.message);}
     }
@@ -307,6 +357,7 @@ if(workspace){
   window.addEventListener('workspace-visible',refreshSearchScope);
   window.MISAutoV200={open(saved){
     report=saved;
+    savedVisualRun=saved;
     pendingSnapshot=null;
     $('v200-save').disabled=true;
     renderAuto();

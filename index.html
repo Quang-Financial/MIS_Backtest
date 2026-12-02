@@ -104,11 +104,15 @@
         <section class="overview-card overview-signal" aria-labelledby="signal-title">
           <h2 id="signal-title">Điểm và điều kiện CES</h2>
           <div class="overview-ces-pair">
-            <div class="overview-score"><span>Tuần trước · Đã xác nhận</span><strong id="overview-score">— / 100</strong><p id="overview-gap">Còn thiếu điểm: —</p></div>
-            <div class="overview-score provisional"><span>Tuần hiện tại (Live) · Tạm tính</span><strong id="overview-live-ces">— / 100</strong><p id="overview-live-coverage" role="status">Chờ dữ liệu có thời điểm xác minh.</p></div>
+            <div class="overview-score"><span id="overview-ces-title">CES_Xác nhận</span><strong id="overview-score">N/A</strong><small id="overview-ces-cutoff">Chờ kỳ xác nhận</small><p id="overview-gap">Còn thiếu điểm: —</p></div>
+            <div class="overview-score provisional"><span>CES_Live</span><strong id="overview-live-ces">N/A</strong><p id="overview-live-coverage" role="status">Chờ dữ liệu có thời điểm xác minh.</p></div>
           </div>
-          <p><strong>Mức độ đáp ứng quan sát</strong> <output id="overview-readiness">N/A</output>
-            <small>Chỉ tham khảo, không dùng để ra tín hiệu BUY.</small></p>
+          <div class="overview-readiness">
+            <label for="overview-readiness-bar">Mức độ đáp ứng quan sát</label>
+            <output id="overview-readiness">N/A</output>
+            <progress id="overview-readiness-bar" max="100" hidden></progress>
+            <small>Tham khảo. Điều kiện BUY được đánh giá riêng.</small>
+          </div>
           <ol id="overview-gates" class="overview-gates">
             <li>Drawdown BTC <strong id="overview-gate-dd">Chờ dữ liệu</strong></li>
             <li>Giá đóng tuần dưới EMA200W <strong id="overview-gate-ema">Chờ dữ liệu</strong></li>
@@ -118,20 +122,18 @@
           <div class="overview-selected">
             <h3 id="overview-selected-title">Cấu hình đang soạn</h3>
             <dl id="overview-kpis" class="overview-kpis" hidden></dl>
-            <div class="mis-scroll"><table class="overview-week-comparison">
-              <caption>Bộ chỉ báo <small id="overview-indicator-cutoff"></small></caption>
-              <thead><tr><th scope="col">Chỉ báo</th><th scope="col" id="overview-indicator-selection">Cấu hình đang soạn</th><th scope="col">Live</th></tr></thead>
-              <tbody id="overview-week-comparison"></tbody>
-            </table></div>
+            <h4 class="overview-indicator-heading">Bộ chỉ báo <small id="overview-indicator-cutoff"></small></h4>
+            <ul id="overview-week-comparison" class="overview-indicator-cards" aria-label="Bộ chỉ báo"></ul>
             <label id="overview-hypothesis-control" hidden><input type="checkbox" id="overview-hypothesis"> Xem giả định bỏ qua bộ lọc chiến lược</label>
             <p id="overview-hypothesis-result"></p>
             <div id="overview-rules" class="overview-rules" hidden></div>
-            <p id="overview-config-summary"></p>
           </div>
         </section>
         <section class="overview-card overview-observation" aria-labelledby="overview-observation-title">
           <h2 id="overview-observation-title">Cấu hình quan sát</h2>
           <div class="overview-observation-head"><strong id="overview-observation-config"></strong><label id="overview-mode-control" hidden>Chế độ <select id="overview-mode"></select></label></div>
+          <p id="overview-config-summary"></p>
+          <p id="overview-identity"></p>
           <p id="overview-ranking-label">Top 15</p><p id="overview-ranking-coverage"></p><div class="mis-scroll"><table class="overview-ranked"><thead><tr><th scope="col">Top</th><th scope="col">ROI</th><th scope="col">MDD</th><th scope="col">MAE</th></tr></thead><tbody id="overview-rows"></tbody><tbody id="overview-archived" aria-label="Lựa chọn từ lượt trước" hidden></tbody></table></div>
           <p id="overview-candidate-note" role="status"></p>
           <p><a id="overview-research-link" href="#research" hidden>Mở Research</a></p>
@@ -144,10 +146,7 @@
         <p id="overview-asof">As-of: — · Nến xác nhận: —</p>
         <p id="overview-approval">Chiến lược: Chưa có hồ sơ kích hoạt được phê duyệt</p>
       </div>
-      <details data-explanation>
-        <summary>Nhận diện cấu hình và snapshot</summary>
-        <p id="overview-identity">Cấu hình và snapshot: chờ dữ liệu</p>
-      </details>
+
       <div class="overview-metrics" aria-label="Chỉ số thị trường">
         <article><span>Giá hiện tại</span><strong id="overview-price">Chưa có dữ liệu</strong><small id="overview-price-time">—</small></article>
         <article><span>Trạng thái tuần / EMA200W</span><strong id="overview-cycle">Chờ dữ liệu</strong></article>

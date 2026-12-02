@@ -269,10 +269,6 @@ iframe{min-height:0;vertical-align:top}
 .overview-ces-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .overview-ces-pair .overview-score { min-width: 0; width: auto; grid-column: auto; }
 .overview-ces-pair .provisional { background: #e0f5e7; }
-.overview-week-comparison { width: 100%; border-collapse: collapse; margin: 10px 0; }
-.overview-week-comparison caption { text-align: left; font-weight: 700; }
-.overview-week-comparison :is(th,td) { border-bottom: 1px solid #d4e0e7; padding: 5px; text-align: right; }
-.overview-week-comparison :is(th,td):first-child { text-align: left; }
 .overview-action #overview-decision[data-state="buy – đề xuất mua"] { background: #d8f4e6; color: #06583f; }
 .overview-ranked button { min-height: 44px; }
 
@@ -283,7 +279,6 @@ body:has(#workspace-nav a[href="#research"][aria-current]) main { max-width: 150
 .overview-ces-pair .overview-score { box-sizing: border-box; display: grid; gap: 3px; }
 .overview-ces-pair strong { white-space: nowrap; }
 .overview-ces-pair p { overflow-wrap: anywhere; }
-.overview-week-comparison { font-size: .85rem; }
 .header { background: #092c36; }
 .brand { white-space: nowrap; font-size: clamp(1.05rem, 3vw, 1.75rem); }
 .brand .version { color: inherit; font: inherit; margin: 0; }
@@ -301,7 +296,25 @@ body:has(#workspace-nav a[href="#research"][aria-current]) main { max-width: 150
   #workspace-nav a[aria-current] { background: none; color: white; border-bottom: 3px solid #a6eac4; }
 }
 
-.overview-week-comparison td[data-result="Đạt"] { color: #086549; }
-.overview-week-comparison td[data-result="Chưa đạt"] { color: #a32832; }
-.overview-week-comparison td small { display: block; }
 #workspace-v200-journal details { margin: .5rem 0; }
+
+.overview-readiness {
+  grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center; gap: .35rem .6rem; padding: .55rem .65rem;
+  border: 1px solid #d5e1e5; border-radius: .45rem;
+}
+.overview-readiness label, .overview-readiness output { font-weight: 700; }
+.overview-readiness progress, .overview-readiness small { grid-column: 1 / -1; }
+.overview-readiness progress { width: 100%; accent-color: #087b56; }
+.overview-indicator-cards { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .5rem; list-style: none; padding: 0; }
+.overview-indicator-cards li { min-width: 0; border: 1px solid #d5e1e5; border-radius: .45rem; background: #eef5f8; padding: .45rem; }
+.overview-indicator-cards dl { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .3rem; margin: .3rem 0 0; }
+.overview-indicator-cards dl div { min-width: 0; padding: .25rem; border-radius: .25rem; background: white; }
+.overview-indicator-cards :is(dt, dd) { overflow-wrap: anywhere; }
+.overview-indicator-cards dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+#overview-identity { overflow-wrap: anywhere; }
+@media (max-width: 345px) { .overview-kpis { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+
+.overview-hard-gates [data-result="Đạt"] { color: #086549; }
+.overview-hard-gates [data-result="Chưa đạt"] { color: #a32832; }
+@media (min-width: 365px) and (max-width: 410px) { .overview-rules { grid-template-columns: repeat(2,minmax(0,1fr)); } }

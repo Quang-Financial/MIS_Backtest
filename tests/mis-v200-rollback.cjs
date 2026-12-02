@@ -25,7 +25,8 @@ async function exercise(page,dir,tag,previous){
   await page.waitForFunction(async()=>Boolean((await navigator.serviceWorker.getRegistration())?.active));
   await page.evaluate(async()=>{await (await navigator.serviceWorker.getRegistration()).update();});
   const v2=dir===candidate;
-  const cache=v2?'mis-shell-workspace-v200-staging':'mis-shell-workspace-v191-release';
+  const worker = await fs.readFile(path.join(dir, 'sw.js'), 'utf8');
+  const cache = worker.match(/const CACHE='([^']+)'/)[1];
   await page.waitForFunction(async cache=>{
     const reg=await navigator.serviceWorker.getRegistration();
     return Boolean(reg?.waiting)||(await caches.keys()).includes(cache)&&reg.active===navigator.serviceWorker.controller;

@@ -142,6 +142,7 @@ const MISOverview = (() => {
   let observedFlex;
   let observedId;
   let observedLive;
+  let comparisonLabel;
   let observerSelection;
 
   function indicatorIdentity(row, index) {
@@ -158,27 +159,24 @@ const MISOverview = (() => {
       if(!indicator.enabled) return [];
       const id=observedFlex.strategyVersion===2?indicator.id:i;
       const previous=before.get(id), latest=live.get(id);
-      const row=element('tr');
-      const heading=element('th',CESDynamic.name(indicator));
-      heading.scope='row';
-      row.append(heading);
-      for(const [index,detail] of [previous,latest].entries()){
-        const label=Number.isFinite(detail?.a)?format(detail.a):'N/A';
-        const cell=element('td',label);
-        if(typeof detail?.pass==='boolean'){
-          cell.dataset.result=detail.pass?'Đạt':'Chưa đạt';
-          cell.append(element('small',detail.pass?' · Đạt':' · Chưa đạt'));
-        }
-        if(index===1&&Number.isFinite(detail?.a)) cell.title=indicator.tf==='1D'||indicator.tf==='1M'
-          ?'Giá trị từ nến đã đóng gần nhất':'Giá trị quan sát hiện tại hoặc dữ liệu đã xác minh';
-        row.append(cell);
+      const row = element('li');
+      row.append(element('strong', CESDynamic.name(indicator)));
+      const values = element('dl');
+      for (const [label, detail] of [[comparisonLabel, previous], ['Live', latest]]) {
+        const cell = element('div');
+        cell.append(element('dt', label), element('dd', Number.isFinite(detail?.a) ? format(detail.a) : 'N/A'));
+        values.append(cell);
       }
+      row.append(values);
       return [row];
     });
     comparison.replaceChildren(...displayed);
     at('indicator-cutoff').textContent=confirmed?' · Xác nhận '+utc(confirmed.time):' · Chờ mốc xác nhận';
     const points=readiness(observedFlex,current);
     at('readiness').textContent=Number.isFinite(points)?format(points)+' / 100':'N/A';
+    const bar = at('readiness-bar');
+    bar.hidden = !Number.isFinite(points);
+    if (Number.isFinite(points)) bar.value = points;
     renderHypothesis();
   }
 
@@ -258,9 +256,9 @@ const MISOverview = (() => {
       liveExpiry = setTimeout(updateProvisional, Math.max(1,
         Math.min(marketQuote.asOf,liveAsset.asOf,liveBtc.asOf)+300001-now));
     }
-    at('live-ces').textContent = (Number.isFinite(signal?.score) ? format(signal.score) : '—') + ' / 100';
+    at('live-ces').textContent = Number.isFinite(signal?.score) ? format(signal.score) + ' / 100' : 'N/A';
     const coverage = 'F&G ' + sentiment.count + '/' + sentiment.expected + ' ngày' +
-      ' · Nến ' + (liveAsset ? utc(liveAsset.asOf) : '—') + ' · Giá ' +
+      ' · Nến tuần ' + (liveAsset ? 'chưa đóng, ' + utc(liveAsset.asOf) : 'chờ dữ liệu') + ' · Giá ' +
       (marketQuote ? utc(marketQuote.asOf) : '—');
     at('live-coverage').textContent = coverage +
       (decision.state === 'missing' ? ' · Chưa đủ dữ liệu Live đã xác minh.' : '');
@@ -668,8 +666,14 @@ const MISOverview = (() => {
       confirmedEntry=null;
     }
     observedFlex=state.flex;
-    at('indicator-selection').textContent=candidate?.single?'Single Test':
-      candidate?.rank?'Top '+candidate.rank:candidate?'Cấu hình đã chọn':'Cấu hình đang soạn';
+    comparisonLabel = candidate?.single ? 'Single Test' : candidate?.rank ? 'Top ' + candidate.rank :
+      candidate ? 'Cấu hình đã chọn' : 'Xác nhận';
+    at('ces-title').textContent = 'CES_' + comparisonLabel;
+    if (!confirmedEntry) {
+      at('score').textContent = 'N/A';
+      at('ces-cutoff').textContent = 'Chờ kỳ xác nhận';
+      at('gap').textContent = 'Còn thiếu điểm: —';
+    }
     at('hypothesis-control').hidden=!state.flex.hardFilters?.some(filter=>filter.enabled);
     renderWeekComparison(confirmedEntry,null);
     at('rules').replaceChildren();
@@ -723,7 +727,8 @@ const MISOverview = (() => {
       signal.close < signal.ema200 ? 'Dưới EMA200W' : 'Từ EMA200W trở lên';
     at('dd').textContent = dd ? format(signal.btcDD) + '%' : '—';
     at('ema').textContent = ema ? format(100 * (signal.close / signal.ema200 - 1)) + '%' : '—';
-    at('score').textContent = format(signal.score) + ' / 100';
+    at('score').textContent = score ? format(signal.score) + ' / 100' : 'N/A';
+    at('ces-cutoff').textContent = 'Xác nhận ' + utc(time);
     at('gap').textContent = 'Còn thiếu điểm: ' + (score ? format(Math.max(0, flex.threshold - signal.score)) : '—');
     const gate = (known, passes) => known ? (passes ? 'Đạt' : 'Chưa đạt') : 'Thiếu dữ liệu';
     at('gate-dd').textContent = gate(dd, signal.btcDD <= -flex.btcDrawdown) + ' · ≥ ' + flex.btcDrawdown + '%';
@@ -736,7 +741,12 @@ const MISOverview = (() => {
       filter.type==='drawdown'?'Drawdown BTC ≥ '+filter.limit+'%':
       signal.details.find(row=>row.id===filter.indicatorId)?.name})) : signal.details.filter(item => item.enabled && item.hard);
     at('hard-gates').hidden = !additional.length;
-    at('hard-gates').replaceChildren(element('strong', 'Bộ lọc bắt buộc'), ...additional.map(item => element('div', item.name + ' · ' + gate(typeof item.pass === 'boolean', item.pass))));
+    at('hard-gates').replaceChildren(element('strong', 'Bộ lọc bắt buộc'), ...additional.map(item => {
+      const result = gate(typeof item.pass === 'boolean', item.pass);
+      const row = element('div', (item.name || 'Điều kiện chỉ báo') + ' · ' + result);
+      row.dataset.result = result;
+      return row;
+    }));
     const conditions = [
       ...(!v2 ? [['Drawdown BTC', dd, signal.btcDD <= -flex.btcDrawdown]] : []),
       ...(!v2 && flex.belowEMA200 ? [['Giá dưới EMA200W', ema, signal.close < signal.ema200]] : []),
@@ -799,7 +809,8 @@ const MISOverview = (() => {
     at('refresh').disabled = true;
     at('refresh-status').dataset.state = 'pending';
     at('refresh-status').textContent = 'Đang cập nhật dữ liệu thị trường…';
-    reset();
+    liveBasis = weeklyMarket = marketQuote = null;
+    updateProvisional();
     status('Đang kiểm tra dữ liệu.');
     at('candidate-note').textContent = 'Đang đọc ứng viên đã lưu…';
     at('research-link').hidden = true;
@@ -892,6 +903,7 @@ const MISOverview = (() => {
     at('hypothesis-control').hidden=true;
     at('hypothesis-result').textContent='';
     at('readiness').textContent='N/A';
+    at('readiness-bar').hidden=true;
     for (const field of ['config-summary', 'next', 'allocation']) at(field).textContent = '—';
     at('rows').replaceChildren();
     at('archived').hidden = true;
@@ -904,7 +916,7 @@ const MISOverview = (() => {
     currentSnapshot = null;
     liveBasis = confirmedEntry = weeklyMarket = marketQuote = null;
     clearTimeout(liveExpiry);
-    at('live-ces').textContent = '— / 100';
+    at('live-ces').textContent = 'N/A';
     at('live-coverage').textContent = 'Chờ dữ liệu có thời điểm xác minh.';
     at('week-comparison').replaceChildren();
     at('identity').textContent = 'Cấu hình và snapshot: chờ dữ liệu';
@@ -918,7 +930,8 @@ const MISOverview = (() => {
     at('cycle').textContent = 'Chờ dữ liệu';
     at('price').textContent = 'Chưa có dữ liệu';
     at('price-time').textContent = '—';
-    at('score').textContent = '— / 100';
+    at('score').textContent = 'N/A';
+    at('ces-cutoff').textContent = 'Chờ kỳ xác nhận';
     at('gap').textContent = 'Còn thiếu điểm: —';
     at('asof').textContent = 'As-of: — · Nến xác nhận: —';
     at('zone').textContent = 'Chưa có drawdown của tài sản.';
