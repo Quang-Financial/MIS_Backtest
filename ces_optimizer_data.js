@@ -118,6 +118,34 @@ async function fearDaily(observedByDate = null, announce = true, capture = null)
     clearTimeout(timer);
   }
 }
+async function fearWithEvidence(observedByDate = null) {
+  const received = [];
+  const fear = await fearDaily(observedByDate, true, received).catch(() => new Map());
+
+  // Only an observation made before that day's weekly cutoff can establish provenance.
+  const timely = received.filter(row => row.day >= MISV190Data.weekStart(row.observedAt));
+  let observedRows = timely;
+  try {
+    observedRows = await withResearchStore('mis-fear-observations-v200', 'observations',
+      timely.length ? 'readwrite' : 'readonly', async store => {
+        const earliest = new Map((await storageRequest(store.getAll())).map(row =>
+          [row.day + ':' + row.value, row]));
+        for (const row of timely) {
+          // Preserve distinct values so the evaluator still detects revisions as conflicts.
+          const key = row.day + ':' + row.value;
+          const first = earliest.get(key);
+          if (first && first.observedAt <= row.observedAt) continue;
+          await storageRequest(store.put(row, key));
+          earliest.set(key, row);
+        }
+        return [...earliest.values()];
+      });
+  } catch {
+    // Verified in-memory observations remain usable if browser storage is unavailable.
+  }
+  return { fear, observedRows };
+}
+
 function validate(bars, name) {
   if (bars.length) MISCES.validateDailyDates(bars, name);
   const fullWeeks = MISCES.aggregate(bars, 'week').filter(bar => bar.n === 7).length;
@@ -166,13 +194,16 @@ async function researchSnapshot(coin, assetBars, btcBars, fear, requestedEnd = I
 }
 
 async function buildResearchInput(coin, requestedEnd = Infinity) {
-  const volume = new Map(), observedRows = [];
-  const [prices, fear, reference] = await Promise.all([
-    fullDaily(coin, volume), fearDaily(null, true, observedRows).catch(() => new Map()),
+  const volume = new Map();
+  const [prices, { fear, observedRows }, reference] = await Promise.all([
+    fullDaily(coin, volume), fearWithEvidence(),
     coin === 'BTC' ? null : fullDaily('BTC')
   ]);
   const bars = volumeBars(prices, volume);
-  return researchSnapshot(coin, bars, reference ?? bars, fear, requestedEnd, Date.now(), { observedRows });
+  // Historic runs only need evidence for their own date range. Snapshot restore remains unchanged.
+  return researchSnapshot(coin, bars, reference ?? bars, fear, requestedEnd, Date.now(), {
+    observedRows: observedRows.filter(row => row.day <= requestedEnd),
+  });
 }
 
 function volumeBars(bars, volume) {

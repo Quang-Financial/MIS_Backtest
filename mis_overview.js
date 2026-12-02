@@ -819,21 +819,21 @@ const MISOverview = (() => {
         volumeByTime = volumes;
         updateChart();
         zoneFor(bars);
-        const observedFear = new Map(), observedRows = [];
-        const fearPromise = fearDaily(observedFear, true, observedRows).catch(() => new Map()).then(values => {
+        const observedFear = new Map();
+        const fearPromise = fearWithEvidence(observedFear).then(values => {
           if (ticket === request) {
             observations = observedFear;
             updateChart();
           }
           return values;
         });
-        const [btc, fearObservations] = await Promise.all([
+        const [btc, { fear, observedRows }] = await Promise.all([
           coin === 'BTC' ? bars : fullDaily('BTC'), fearPromise
         ]);
         if (ticket !== request) return;
         const withVolumes = volumeBars(bars,volumes);
         const snapshot = await researchSnapshot(coin,withVolumes,coin === 'BTC' ? withVolumes : btc,
-          fearObservations,Infinity,Date.now(),{observedRows});
+          fear,Infinity,Date.now(),{observedRows});
         if (ticket !== request) return;
         currentSnapshot = snapshot;
         await research;
