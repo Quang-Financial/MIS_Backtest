@@ -6,7 +6,7 @@ const { chromium, webkit } = require('playwright');
 const { aggregate, alignFear } = require('../mis_overview_chart_data');
 const { calculateMFI, calculateRSI } = require('../mis_indicators');
 
-const origin = 'http://127.0.0.1:8765';
+const origin = process.env.MIS_TEST_ORIGIN || 'http://127.0.0.1:8765';
 const assets = ['BTC', 'ETH', 'BNB', 'SOL', 'LINK', 'AVAX', 'SUI', 'OKB'];
 const fixture = name => JSON.parse(gunzipSync(readFileSync(path.join(__dirname, 'fixtures', name))));
 const market = Object.fromEntries(assets.map(coin => [

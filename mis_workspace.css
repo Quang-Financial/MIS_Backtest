@@ -269,21 +269,30 @@ iframe{min-height:0;vertical-align:top}
 .overview-ces-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .overview-ces-pair .overview-score { min-width: 0; width: auto; grid-column: auto; }
 .overview-ces-pair .provisional { background: #e0f5e7; }
-.overview-week-comparison { width: 100%; border-collapse: collapse; margin: 10px 0; }
-.overview-week-comparison caption { text-align: left; font-weight: 700; }
-.overview-week-comparison :is(th,td) { border-bottom: 1px solid #d4e0e7; padding: 5px; text-align: right; }
-.overview-week-comparison :is(th,td):first-child { text-align: left; }
+.overview-indicator-heading { margin: .75rem 0 .4rem; }
+.overview-indicator-heading small { font-weight: 400; }
+.overview-indicator-cards {
+  display: flex; flex-wrap: wrap; gap: .45rem; padding: 0; margin: 0 0 .65rem;
+  list-style: none;
+}
+.overview-indicator-cards li {
+  display: flex; flex: 1 1 10rem; flex-wrap: wrap; align-items: baseline; gap: .15rem .55rem;
+  min-width: 0; max-width: 14rem; padding: .42rem .6rem; border: 1px solid #d4e0e7;
+  border-radius: 8px; background: #f7fafb; font-size: .875rem;
+}
+.overview-indicator-cards li > span { white-space: nowrap; }
+.overview-indicator-cards li > strong { flex-basis: 100%; overflow-wrap: anywhere; }
 .overview-action #overview-decision[data-state="buy – đề xuất mua"] { background: #d8f4e6; color: #06583f; }
 .overview-ranked button { min-height: 44px; }
 
 body:has(#workspace-nav a[href="#research"][aria-current]) main { max-width: 1505px; }
 .overview-signal > .overview-ces-pair,
+.overview-signal > p,
 .overview-signal > .mis-scroll,
 .overview-signal > .overview-gates { grid-column: 1 / -1; min-width: 0; }
 .overview-ces-pair .overview-score { box-sizing: border-box; display: grid; gap: 3px; }
 .overview-ces-pair strong { white-space: nowrap; }
 .overview-ces-pair p { overflow-wrap: anywhere; }
-.overview-week-comparison { font-size: .85rem; }
 .header { background: #092c36; }
 .brand { white-space: nowrap; font-size: clamp(1.05rem, 3vw, 1.75rem); }
 .brand .version { color: inherit; font: inherit; margin: 0; }
@@ -301,7 +310,4 @@ body:has(#workspace-nav a[href="#research"][aria-current]) main { max-width: 150
   #workspace-nav a[aria-current] { background: none; color: white; border-bottom: 3px solid #a6eac4; }
 }
 
-.overview-week-comparison td[data-result="Đạt"] { color: #086549; }
-.overview-week-comparison td[data-result="Chưa đạt"] { color: #a32832; }
-.overview-week-comparison td small { display: block; }
 #workspace-v200-journal details { margin: .5rem 0; }

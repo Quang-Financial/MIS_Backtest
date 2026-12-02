@@ -104,8 +104,8 @@
         <section class="overview-card overview-signal" aria-labelledby="signal-title">
           <h2 id="signal-title">Điểm và điều kiện CES</h2>
           <div class="overview-ces-pair">
-            <div class="overview-score"><span>Tuần trước · Đã xác nhận</span><strong id="overview-score">— / 100</strong><p id="overview-gap">Còn thiếu điểm: —</p></div>
-            <div class="overview-score provisional"><span>Tuần hiện tại (Live) · Tạm tính</span><strong id="overview-live-ces">— / 100</strong><p id="overview-live-coverage" role="status">Chờ dữ liệu có thời điểm xác minh.</p></div>
+            <div class="overview-score"><span id="overview-confirmed-label">CES_Top 1</span><strong id="overview-score">— / 100</strong><p id="overview-gap">Còn thiếu điểm: —</p></div>
+            <div class="overview-score provisional"><span>CES_Live</span><strong id="overview-live-ces">— / 100</strong><p id="overview-live-coverage" role="status">Chờ dữ liệu có thời điểm xác minh.</p></div>
           </div>
           <p><strong>Mức độ đáp ứng quan sát</strong> <output id="overview-readiness">N/A</output>
             <small>Chỉ tham khảo, không dùng để ra tín hiệu BUY.</small></p>
@@ -118,11 +118,8 @@
           <div class="overview-selected">
             <h3 id="overview-selected-title">Cấu hình đang soạn</h3>
             <dl id="overview-kpis" class="overview-kpis" hidden></dl>
-            <div class="mis-scroll"><table class="overview-week-comparison">
-              <caption>Bộ chỉ báo <small id="overview-indicator-cutoff"></small></caption>
-              <thead><tr><th scope="col">Chỉ báo</th><th scope="col" id="overview-indicator-selection">Cấu hình đang soạn</th><th scope="col">Live</th></tr></thead>
-              <tbody id="overview-week-comparison"></tbody>
-            </table></div>
+            <h4 class="overview-indicator-heading">Bộ chỉ báo <small id="overview-indicator-cutoff"></small></h4>
+            <ul id="overview-week-comparison" class="overview-indicator-cards" aria-label="Bộ chỉ báo"></ul>
             <label id="overview-hypothesis-control" hidden><input type="checkbox" id="overview-hypothesis"> Xem giả định bỏ qua bộ lọc chiến lược</label>
             <p id="overview-hypothesis-result"></p>
             <div id="overview-rules" class="overview-rules" hidden></div>

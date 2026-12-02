@@ -125,6 +125,7 @@ const MISOverview = (() => {
   let weeklyMarket;
   let liveExpiry;
   let confirmedEntry;
+  let marketEntry;
 
   async function fetchCurrentWeek(coin, ticket) {
     const query = new URLSearchParams({ instId: coin + '-USDT', bar: '1Wutc', limit: '2' });
@@ -142,6 +143,7 @@ const MISOverview = (() => {
   let observedFlex;
   let observedId;
   let observedLive;
+  let observedLabel;
   let observerSelection;
 
   function indicatorIdentity(row, index) {
@@ -157,23 +159,14 @@ const MISOverview = (() => {
     const displayed=rows.flatMap((indicator,i)=>{
       if(!indicator.enabled) return [];
       const id=observedFlex.strategyVersion===2?indicator.id:i;
-      const previous=before.get(id), latest=live.get(id);
-      const row=element('tr');
-      const heading=element('th',CESDynamic.name(indicator));
-      heading.scope='row';
-      row.append(heading);
-      for(const [index,detail] of [previous,latest].entries()){
-        const label=Number.isFinite(detail?.a)?format(detail.a):'N/A';
-        const cell=element('td',label);
-        if(typeof detail?.pass==='boolean'){
-          cell.dataset.result=detail.pass?'Đạt':'Chưa đạt';
-          cell.append(element('small',detail.pass?' · Đạt':' · Chưa đạt'));
-        }
-        if(index===1&&Number.isFinite(detail?.a)) cell.title=indicator.tf==='1D'||indicator.tf==='1M'
-          ?'Giá trị từ nến đã đóng gần nhất':'Giá trị quan sát hiện tại hoặc dữ liệu đã xác minh';
-        row.append(cell);
+      const card = element('li');
+      card.append(element('strong', CESDynamic.name(indicator)));
+      for (const [label, detail] of [[observedLabel, before.get(id)], ['Live', live.get(id)]]) {
+        const value = element('span', label + ' ');
+        value.append(element('b', Number.isFinite(detail?.a) ? format(detail.a) : '—'));
+        card.append(value);
       }
-      return [row];
+      return [card];
     });
     comparison.replaceChildren(...displayed);
     at('indicator-cutoff').textContent=confirmed?' · Xác nhận '+utc(confirmed.time):' · Chờ mốc xác nhận';
@@ -240,16 +233,19 @@ const MISOverview = (() => {
     const sentiment = MISV190Data.weeklyFear(basis?.snapshot.observedRows ?? [], now, true);
     let signal;
     let decision = { state: 'missing' };
-    if (basis && !basis.historical && overviewActive && navigator.onLine &&
+    if (basis && overviewActive && navigator.onLine &&
         liveAsset && liveBtc && fresh(liveAsset.asOf) && fresh(liveBtc.asOf) &&
         fresh(marketQuote?.asOf) && liveAsset.bar.t === MISV190Data.weekStart(now) &&
         liveBtc.bar.t === liveAsset.bar.t) {
       const { a, b, fear } = basis.snapshot;
       try {
-        const result = CESDynamic.signals(a,b,fear,{flex:basis.flex, threshold:basis.flex.threshold,
-          provisional:{asset:liveAsset.bar,btc:liveBtc.bar,asOf:now}});
-        signal = result.signals.get(now);
-        decision = MISV190Data.liveDecision({signal,now,rules:basis.rules,
+        const provisional = { asset: liveAsset.bar, btc: liveBtc.bar, asOf: now };
+        const evaluate = flex => CESDynamic.signals(a, b, fear, {
+          flex, threshold: flex.threshold, provisional,
+        }).signals.get(now);
+        signal = evaluate(basis.liveFlex);
+        if (!basis.historical) decision = MISV190Data.liveDecision({
+          signal: basis.liveFlex === basis.flex ? signal : evaluate(basis.flex), now, rules:basis.rules,
           market:{consistent:marketQuote.price>=liveAsset.bar.l&&marketQuote.price<=liveAsset.bar.h,quoteAt:marketQuote.asOf,candleAt:Math.min(liveAsset.asOf,liveBtc.asOf),
             price:marketQuote.price,complete:true}});
       } catch {
@@ -263,14 +259,14 @@ const MISOverview = (() => {
       ' · Nến ' + (liveAsset ? utc(liveAsset.asOf) : '—') + ' · Giá ' +
       (marketQuote ? utc(marketQuote.asOf) : '—');
     at('live-coverage').textContent = coverage +
-      (decision.state === 'missing' ? ' · Chưa đủ dữ liệu Live đã xác minh.' : '');
+      (!Number.isFinite(signal?.score) ? ' · Chưa đủ dữ liệu Live đã xác minh.' : '');
     renderWeekComparison(confirmedEntry,signal);
     if (decision.state === 'conditional') {
       showDecision('BUY – ĐỀ XUẤT MUA · Live – nến tuần chưa đóng. Chỉ khi chưa có vị thế.');
       at('next').textContent = 'Buy 1 có điều kiện';
       at('allocation').textContent = metric(decision.pct);
-    } else if (basis && confirmedEntry) {
-      renderSignal(confirmedEntry.time, confirmedEntry.signal, basis.flex, basis.snapshot.end, basis.adjusted);
+    } else if (basis && marketEntry) {
+      renderSignal(marketEntry.time, marketEntry.signal, basis.flex, basis.snapshot.end, basis.adjusted);
       at('next').textContent = '—';
       at('allocation').textContent = '—';
     } else if (at('decision').dataset.state === 'buy – đề xuất mua') {
@@ -544,8 +540,7 @@ const MISOverview = (() => {
       observationReports={...legacy,latest,selected:selected??legacy?.selected,byMode};
       reportReadFailed=!journal&&!legacy||legacy?.unrecognized===true;
       // Resolve the mode at render time. The user can switch it during the read.
-      if (recalculateMarket && currentSnapshot) recalculate(currentSnapshot);
-      else renderConfiguration(renderCandidates());
+      await recalculate(recalculateMarket ? currentSnapshot : null);
     } catch (error) {
       if (coin === asset && ticket === request && sequence === reportRequest) {
         status('Không thể đọc cấu hình: ' + error.message);
@@ -586,7 +581,7 @@ const MISOverview = (() => {
     const ranked = report ? MISStrategy.ranking(report) : null;
     at('ranking-label').textContent = 'Top 15' + (ranked ? ' · Theo ' + ranked.goal.toUpperCase() : '');
     at('ranking-coverage').textContent = ranked?.missing ? ranked.missing + ' ứng viên thiếu chỉ số.' : '';
-    const candidate = saved?.mode === mode ? saved : undefined;
+    const candidate = saved?.mode === mode ? saved : visible[0];
     const archived = candidate && !visible.some(row => row.id === candidate.id);
     const modeSelect = at('mode');
     modeSelect.replaceChildren(...modes.map(value => new Option('CES-' + value, value)));
@@ -667,11 +662,12 @@ const MISOverview = (() => {
       observedId=id;
       confirmedEntry=null;
     }
-    observedFlex=state.flex;
-    at('indicator-selection').textContent=candidate?.single?'Single Test':
-      candidate?.rank?'Top '+candidate.rank:candidate?'Cấu hình đã chọn':'Cấu hình đang soạn';
+    observedFlex = candidate?.flex ?? state.flex;
+    observedLabel = candidate?.single ? 'Single Test' :
+      candidate?.rank ? 'Top ' + candidate.rank : candidate ? 'Cấu hình đã chọn' : 'Bản soạn';
+    at('confirmed-label').textContent = 'CES_' + observedLabel;
     at('hypothesis-control').hidden=!state.flex.hardFilters?.some(filter=>filter.enabled);
-    renderWeekComparison(confirmedEntry,null);
+    renderConfirmed(confirmedEntry, observedFlex);
     at('rules').replaceChildren();
     at('rules').hidden = !candidate;
     at('next').textContent = '—';
@@ -711,6 +707,46 @@ const MISOverview = (() => {
     at('decision').replaceChildren(element('strong', label), element('span', detail));
   }
 
+  function hardFilters(flex, signal) {
+    if (flex.strategyVersion !== 2) {
+      return signal?.details.filter(item => item.enabled && item.hard) ??
+        flex.dynamic.filter(row => row.enabled && row.hard).map(row => ({ name: CESDynamic.name(row) }));
+    }
+    return (signal?.filters ?? flex.hardFilters.filter(filter => filter.enabled)).map(filter => {
+      const indicator = flex.dynamic.find(row => row.id === filter.indicatorId);
+      const name = filter.type === 'ema' ? 'Đóng tuần dưới EMA200W' :
+        filter.type === 'drawdown' ? 'Drawdown BTC ≥ ' + filter.limit + '%' :
+        indicator ? CESDynamic.name(indicator) : 'Điều kiện bắt buộc';
+      return { ...filter, name };
+    });
+  }
+
+  function renderConfirmed(entry, flex) {
+    const score = entry?.signal.score;
+    at('score').textContent = format(score) + ' / 100';
+    at('gap').textContent = 'Còn thiếu điểm: ' +
+      (Number.isFinite(score) ? format(Math.max(0, flex.threshold - score)) : '—');
+    const signal = entry?.signal;
+    const v2 = flex.strategyVersion === 2;
+    const gate = (known, passes) => known ? (passes ? 'Đạt' : 'Chưa đạt') : 'Chờ dữ liệu';
+    const dd = signal?.btcDD;
+    const ema = signal?.ema200;
+    const close = signal?.close;
+    at('gate-dd').closest('li').hidden = v2;
+    at('gate-ema').closest('li').hidden = v2;
+    at('gate-dd').textContent = gate(Number.isFinite(dd), dd <= -flex.btcDrawdown) + ' · ≥ ' + flex.btcDrawdown + '%';
+    at('gate-ema').textContent = flex.belowEMA200
+      ? gate(Number.isFinite(ema) && Number.isFinite(close), close < ema) : 'Bộ lọc tắt';
+    at('gate-score').textContent = gate(Number.isFinite(score), score >= flex.threshold) + ' · ≥ ' + flex.threshold;
+    const filters = hardFilters(flex, entry?.signal);
+    at('hard-gates').hidden = !filters.length;
+    at('hard-gates').replaceChildren(element('strong', 'Hard Filter'), ...filters.map(item => {
+      const status = typeof item.pass !== 'boolean' ? 'Chờ dữ liệu' : item.pass ? 'Đạt' : 'Chưa đạt';
+      return element('div', item.name + ' · ' + status);
+    }));
+    renderWeekComparison(entry, null);
+  }
+
   function renderSignal(time, signal, flex, end, adjusted) {
     const dd = Number.isFinite(signal.btcDD);
     const ema = Number.isFinite(signal.ema200) && signal.ema200 > 0 && Number.isFinite(signal.close);
@@ -723,20 +759,8 @@ const MISOverview = (() => {
       signal.close < signal.ema200 ? 'Dưới EMA200W' : 'Từ EMA200W trở lên';
     at('dd').textContent = dd ? format(signal.btcDD) + '%' : '—';
     at('ema').textContent = ema ? format(100 * (signal.close / signal.ema200 - 1)) + '%' : '—';
-    at('score').textContent = format(signal.score) + ' / 100';
-    at('gap').textContent = 'Còn thiếu điểm: ' + (score ? format(Math.max(0, flex.threshold - signal.score)) : '—');
-    const gate = (known, passes) => known ? (passes ? 'Đạt' : 'Chưa đạt') : 'Thiếu dữ liệu';
-    at('gate-dd').textContent = gate(dd, signal.btcDD <= -flex.btcDrawdown) + ' · ≥ ' + flex.btcDrawdown + '%';
-    at('gate-ema').textContent = flex.belowEMA200 ? gate(ema, signal.close < signal.ema200) : 'Bộ lọc tắt';
-    at('gate-score').textContent = gate(score, signal.score >= flex.threshold) + ' · ≥ ' + flex.threshold;
-    const v2=flex.strategyVersion===2;
-    at('gate-dd').closest('li').hidden=v2;
-    at('gate-ema').closest('li').hidden=v2;
-    const additional = v2 ? signal.filters.map(filter=>({...filter,name:filter.type==='ema'?'Đóng tuần dưới EMA200W':
-      filter.type==='drawdown'?'Drawdown BTC ≥ '+filter.limit+'%':
-      signal.details.find(row=>row.id===filter.indicatorId)?.name})) : signal.details.filter(item => item.enabled && item.hard);
-    at('hard-gates').hidden = !additional.length;
-    at('hard-gates').replaceChildren(element('strong', 'Bộ lọc bắt buộc'), ...additional.map(item => element('div', item.name + ' · ' + gate(typeof item.pass === 'boolean', item.pass))));
+    const v2 = flex.strategyVersion === 2;
+    const additional = hardFilters(flex, signal);
     const conditions = [
       ...(!v2 ? [['Drawdown BTC', dd, signal.btcDD <= -flex.btcDrawdown]] : []),
       ...(!v2 && flex.belowEMA200 ? [['Giá dưới EMA200W', ema, signal.close < signal.ema200]] : []),
@@ -799,7 +823,8 @@ const MISOverview = (() => {
     at('refresh').disabled = true;
     at('refresh-status').dataset.state = 'pending';
     at('refresh-status').textContent = 'Đang cập nhật dữ liệu thị trường…';
-    reset();
+    currentSnapshot = liveBasis = weeklyMarket = marketQuote = null;
+    updateProvisional();
     status('Đang kiểm tra dữ liệu.');
     at('candidate-note').textContent = 'Đang đọc ứng viên đã lưu…';
     at('research-link').hidden = true;
@@ -853,40 +878,68 @@ const MISOverview = (() => {
     if (ticket === request) at('refresh').disabled = false;
   }
 
+  function evaluateConfirmed(snapshot, flex) {
+    if (!snapshot?.a || !snapshot.b || !(snapshot.fear instanceof Map)) return null;
+    const { a, b, end, observedRows } = snapshot;
+    const fear = new Map(snapshot.fear);
+    // IndexedDB preserves Map entries, but drops properties added to the Map.
+    fear.observedRows = observedRows ?? snapshot.fear.observedRows ?? [];
+    const signals = CESDynamic.signals(a, b, fear, { flex, threshold: flex.threshold }).signals;
+    const entry = [...signals].filter(([time]) => time <= end + dayMs && time <= Date.now()).at(-1);
+    return entry ? { time: entry[0], signal: entry[1] } : null;
+  }
+
   async function recalculate(snapshot) {
     const ticket = ++signalRequest;
-    liveBasis = null;
+    liveBasis = marketEntry = null;
+    const candidate = renderCandidates();
+    const state = renderConfiguration(candidate);
     updateProvisional();
+    if (candidate && !confirmedEntry) {
+      try {
+        const saved = candidate.v200 ? await MISV200Journal.snapshot(candidate.snapshotId) :
+          await pinnedResearchSnapshot(asset);
+        if (ticket !== signalRequest) return;
+        if (saved && saved.snapshotId === candidate.snapshotId) {
+          confirmedEntry = evaluateConfirmed(saved, candidate.flex);
+          renderConfirmed(confirmedEntry, observedFlex);
+        }
+      } catch {
+        // The confirmed period stays pending when the saved data cannot be read.
+      }
+    }
+    if (!snapshot || ticket !== signalRequest) return;
     try {
-        const { a, b, end, fear, snapshotId } = snapshot;
-        const candidate = renderCandidates();
-        const state = renderConfiguration(candidate);
-        const historical = Boolean(candidate && (candidate.historical ?? !candidate.flex?.indicatorSchema));
-        const saved = historical ? MISStrategy.active(asset).flex : state.flex;
-        const flex = CESAuto.lock(saved);
-        const adjusted = saved.btcDrawdown !== flex.btcDrawdown || saved.belowEMA200 !== flex.belowEMA200;
-        const signals = CESDynamic.signals(a, b, fear, { flex, threshold: flex.threshold }).signals;
-        const entry = [...signals].filter(([time]) => time <= end + dayMs && time <= Date.now()).at(-1);
-        if (!entry) throw Error('Chưa có tuần xác nhận');
-        const strategyId = await researchHash(flex);
-        if (ticket !== signalRequest || currentSnapshot !== snapshot) return;
-        zoneFor(a);
-        liveBasis = { snapshot,flex,historical,adjusted,rules:MISStrategy.rulesFor(
-          candidate?.mode ?? observationMode ?? 'A',state.rules[candidate?.mode ?? observationMode ?? 'A']).rules };
-        confirmedEntry = {time:entry[0],signal:entry[1],details:entry[1].details};
-        renderSignal(...entry, flex, end, adjusted);
-        updateProvisional();
-        at('identity').textContent = 'Cấu hình ' + strategyId.slice(0, 12) + ' · Snapshot ' + snapshotId.slice(0, 12);
-        at('identity').title = strategyId + ' / ' + snapshotId;
-      } catch (error) {
-        if (ticket !== signalRequest || currentSnapshot !== snapshot) return;
-        confirmedEntry = null;
-        status('Không thể xác nhận CES: ' + error.message);
-        showDecision('RISK ALERT · Chờ dữ liệu hoặc cấu hình hợp lệ.');
+      const historical = Boolean(candidate && (candidate.historical ?? !candidate.flex?.indicatorSchema));
+      const saved = historical ? MISStrategy.active(asset).flex : state.flex;
+      const flex = CESAuto.lock(saved);
+      const adjusted = saved.btcDrawdown !== flex.btcDrawdown || saved.belowEMA200 !== flex.belowEMA200;
+      const entry = evaluateConfirmed(snapshot, flex);
+      const strategyId = await researchHash(flex);
+      if (ticket !== signalRequest || currentSnapshot !== snapshot) return;
+      if (!candidate) {
+        confirmedEntry = entry;
+        renderConfirmed(confirmedEntry, flex);
+      }
+      zoneFor(snapshot.a);
+      if (!entry) throw Error('Chưa có tuần xác nhận');
+      const liveFlex = candidate && candidate.flex.strategyVersion !== 2 ? candidate.flex : flex;
+      liveBasis = { snapshot, flex, liveFlex, historical, adjusted, rules: MISStrategy.rulesFor(
+        candidate?.mode ?? observationMode ?? 'A', state.rules[candidate?.mode ?? observationMode ?? 'A']).rules };
+      marketEntry = entry;
+      renderSignal(entry.time, entry.signal, flex, snapshot.end, adjusted);
+      updateProvisional();
+      at('identity').textContent = 'Cấu hình ' + strategyId.slice(0, 12) + ' · Snapshot ' + snapshot.snapshotId.slice(0, 12);
+      at('identity').title = strategyId + ' / ' + snapshot.snapshotId;
+    } catch (error) {
+      if (ticket !== signalRequest || currentSnapshot !== snapshot) return;
+      status('Không thể xác nhận CES: ' + error.message);
+      showDecision('RISK ALERT · Chờ dữ liệu hoặc cấu hình hợp lệ.');
     }
   }
 
   function reset() {
+    ++signalRequest;
     observedFlex=observedId=observedLive=observerSelection=null;
     at('hypothesis').checked=false;
     at('hypothesis-control').hidden=true;
@@ -902,7 +955,7 @@ const MISOverview = (() => {
     at('progress').removeAttribute('value');
     for (const field of ['count', 'required', 'missing']) at(field).textContent = '—';
     currentSnapshot = null;
-    liveBasis = confirmedEntry = weeklyMarket = marketQuote = null;
+    liveBasis = confirmedEntry = marketEntry = weeklyMarket = marketQuote = null;
     clearTimeout(liveExpiry);
     at('live-ces').textContent = '— / 100';
     at('live-coverage').textContent = 'Chờ dữ liệu có thời điểm xác minh.';
@@ -947,8 +1000,7 @@ const MISOverview = (() => {
 
   at('mode').addEventListener('change', () => {
     observationMode = at('mode').value;
-    if (currentSnapshot) recalculate(currentSnapshot);
-    else renderConfiguration(renderCandidates());
+    recalculate(currentSnapshot);
     at('mode').focus();
   });
   window.addEventListener('mis-strategy-change', event => {
@@ -977,8 +1029,7 @@ const MISOverview = (() => {
   window.addEventListener('offline', syncLive);
   window.addEventListener('mis-ranking-view', event => {
     if (event.detail?.asset !== asset) return;
-    if (currentSnapshot) recalculate(currentSnapshot);
-    else renderCandidates();
+    recalculate(currentSnapshot);
   });
   window.addEventListener('pagehide', () => { live.stop(); clearTimeout(liveExpiry); clearInterval(fearTimer); fearTimer = null; });
   window.addEventListener('pageshow', syncLive);

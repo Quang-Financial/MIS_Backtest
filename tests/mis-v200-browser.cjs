@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const {chromium} = require('playwright');
 const binary = require('@sparticuz/chromium');
 const {setup} = require('./v180-browser.cjs');
-const url='http://127.0.0.1:8765';
+const url=process.env.MIS_TEST_ORIGIN || 'http://127.0.0.1:8765';
 async function run(browser,width){
   const context=await browser.newContext({viewport:{width,height:880},serviceWorkers:'block'});
   try {
@@ -64,8 +64,17 @@ async function run(browser,width){
     assert.deepEqual(journalState,{count:1,rejected:true});
     assert.equal(await page.locator('#overview-readiness').textContent(),'N/A');
     await page.locator('#overview-rows button').first().click();
-    await page.locator('#overview-indicator-selection').filter({hasText:'Top 1'}).waitFor();
-    assert.equal(await page.locator('#overview-week-comparison tr:first-child td').count(),2);
+    await page.locator('#overview-confirmed-label').filter({hasText:'CES_Top 1'}).waitFor();
+    await page.locator('#overview-score').filter({hasText:'100 / 100'}).waitFor();
+    assert.equal(await page.locator('#overview-live-ces').textContent(),'— / 100');
+    assert.equal(await page.locator('#overview-week-comparison li:first-child span').count(),2);
+    await page.locator('#overview-rows button').nth(1).click();
+    await page.locator('#overview-confirmed-label').filter({hasText:'CES_Top 2'}).waitFor();
+    await page.locator('#overview-score').filter({hasText:'100 / 100'}).waitFor();
+    await page.locator('#overview-refresh').click();
+    await page.locator('#overview-refresh-status[data-state="error"]').waitFor();
+    assert.equal(await page.locator('#overview-score').textContent(),'100 / 100');
+    assert.equal(await page.locator('#overview-live-ces').textContent(),'— / 100');
     const protectedRun=autoData.provenance.runId;
     await assert.rejects(page.evaluate(runId=>MISV200Journal.remove('BTC',runId),protectedRun),/chọn cấu hình khác/i);
     await nav('research');
@@ -85,13 +94,13 @@ async function run(browser,width){
     const drawer=page.locator('#workspace-v200-runs details').filter({hasText:'Single Test'});
     await drawer.getByRole('button',{name:'Chọn cho Tổng quan'}).click();
     await nav('overview');
-    await page.locator('#overview-indicator-selection').filter({hasText:'Single Test'}).waitFor();
+    await page.locator('#overview-confirmed-label').filter({hasText:'CES_Single Test'}).waitFor();
     await page.reload();
-    await page.locator('#overview-indicator-selection').filter({hasText:'Single Test'}).waitFor();
+    await page.locator('#overview-confirmed-label').filter({hasText:'CES_Single Test'}).waitFor();
     block=false;
     await page.locator('#overview-refresh').click();
     await page.locator('#overview-refresh-status[data-state="success"]').waitFor();
-    assert.ok((await page.locator('#overview-week-comparison tr').first().textContent()).includes('RSI'));
+    assert.ok((await page.locator('#overview-week-comparison li').first().textContent()).includes('RSI'));
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({width,save:'manual',asset:'BTC',autoRows:25,singleTrades:singleData.results[0].trades.length,offlineOverview:'PASS',deletionProtected:true,persistence:true}));
