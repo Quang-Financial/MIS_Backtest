@@ -408,3 +408,50 @@ body:is([data-screen=research],[data-screen=overview]) .section-head h1 { font-s
 #workspace-overview .overview-ranked button { min-height:28px; }
 @media (pointer:coarse) { #workspace-overview .overview-ranked button { min-height:38px; } }
 @media (max-width:360px) { #workspace-overview .overview-ranked :is(th,td) { font-size:.68rem; } }
+
+body:is([data-screen=research],[data-screen=overview]) main { max-width:1320px; padding:16px 20px; }
+.overview-action-grid { gap:10px; }
+.overview-action-grid > .overview-card { padding:12px; }
+#overview-ranking-head { display:flex; align-items:baseline; justify-content:space-between; gap:6px; margin:8px 0 4px; }
+#overview-ranking-head small, #overview-save-note { color:#475e68; font-size:.8rem; }
+#workspace-overview .overview-ranked th:first-child { width:16%; }
+#workspace-overview .overview-ranked thead th:nth-child(2) { width:12%; }
+#workspace-overview .overview-ranked :is(td,th):first-child { text-align:center; }
+#workspace-overview .overview-ranked th[scope=row] { text-align:right; }
+#workspace-overview .overview-ranked button { justify-content:center; color:#176450; }
+#workspace-overview .overview-ranked button span { display:inline; width:auto; height:auto; font-size:1rem; border:0; background:transparent; color:inherit; }
+#workspace-overview .overview-ranked tr:has(button[aria-pressed=true]) { background:#dff0e7; }
+#workspace-overview .overview-ranked tr:has(button[aria-pressed=true]) :is(th,td) { font-weight:700; }
+#workspace-overview .overview-ranked td:nth-child(3) { font-weight:700; }
+#workspace-overview #overview-archived th { white-space:normal; }
+#overview-single-card { background:transparent; padding:0; }
+#overview-single-card button { min-height:36px; padding:6px 8px; background:#b8e1f3; color:#142d3b; border-color:#b8e1f3; font-weight:700; }
+#overview-active-selection { padding:7px 8px; background:#e6f3ec; color:#176450; border-radius:5px; overflow-wrap:anywhere; font-size:.85rem; }
+#overview-research-link { display:grid; place-items:center; min-height:36px; margin-top:8px; padding:6px; border:1px solid #91aab1; border-radius:7px; text-decoration:none; color:#142d3b; font-weight:600; }
+.overview-ces-pair { gap:7px; }
+.overview-ces-pair .overview-score { background:#e6f3ec; align-content:start; }
+.overview-ces-pair .overview-score[data-missing] { background:#eef2f4; }
+.overview-ces-pair .overview-score[data-missing] strong { color:#475e68; }
+.overview-indicator-groups { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
+.overview-indicator-groups:empty, .overview-indicator-heading:has(+ .overview-indicator-groups:empty) { display:none; }
+.mis-root-settings-dialog .fields { gap:10px 8px; }
+.mis-root-settings-dialog { max-height:85dvh; box-shadow:0 14px 48px #102f4340; }
+.mis-root-settings-dialog::backdrop { background:#102f4370; }
+.mis-root-settings-dialog #ind_legacy_help { padding:9px; margin:10px 0; font-size:12px; }
+.mis-root-settings-dialog .settings-close { width:44px; height:44px; }
+.mis-root-settings-dialog label[hidden] { display:none; }
+.mis-root-settings-dialog > small { display:block; margin:8px 0; color:#475e68; }
+.mis-root-settings-dialog .actions button { min-height:44px; }
+@media (min-width:901px) {
+  .overview-action-grid { grid-template-columns:minmax(0,1fr) minmax(0,1.65fr) minmax(0,1fr); }
+}
+@media (max-width:900px) {
+  body:is([data-screen=research],[data-screen=overview]) main { max-width:600px; padding:12px 10px; }
+  body:is([data-screen=research],[data-screen=overview]) .masthead { height:56px; }
+  body:is([data-screen=research],[data-screen=overview]) .section-head h1 { font-size:23px; }
+  body:is([data-screen=research],[data-screen=overview]) .section-head p { font-size:12px; }
+  .overview-sources select, #overview-single-card button, #overview-research-link,
+  .mis-root-settings-dialog :is(input:not([type=checkbox]),select,textarea) { min-height:44px; font-size:16px; }
+  .overview-ces-pair strong { font-size:clamp(1.1rem,5vw,1.5rem); white-space:normal; }
+}
+@media (max-width:345px) { .overview-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } }

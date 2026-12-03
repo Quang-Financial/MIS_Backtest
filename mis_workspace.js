@@ -66,26 +66,39 @@ async function renderJournal() {
       const rows=MISStrategy.eligibleInSample(run);
       const drawer=document.createElement('details');
       drawer.dataset.run=id;
+      drawer.className='mis-journal-run';
       const summary=document.createElement('summary');
       const single = run.v200 === 'single';
       const mode = single ? 'Single Test' : 'Auto Backtest';
       const {rows:ranking,goal} = MISStrategy.ranking(run);
       const primary = single ? rows[0] : ranking[0];
-      summary.textContent=mode+' · '+coin+' · CES-'+run.mode+' · '+new Date(savedAt).toLocaleString('vi-VN');
+      const title = document.createElement('strong');
+      title.textContent = mode + ' · CES-' + run.mode;
+      const meta = document.createElement('small');
+      meta.textContent = new Date(savedAt).toLocaleString('vi-VN') + ' · ' + coin + ' · ' +
+        rows.length + ' cấu hình hợp lệ';
+      summary.append(title, meta);
       drawer.append(summary);
+      if (selection?.runId === id) {
+        const active = document.createElement('span');
+        active.className = 'mis-journal-active';
+        active.textContent = '● Đang theo dõi';
+        summary.append(active);
+      }
       drawer.addEventListener('toggle',()=>{
         if(!drawer.open||drawer.childElementCount>1)return;
         const info=document.createElement('p');
         info.textContent=run.from+' → '+run.to+' · '+rows.length+' ứng viên hợp lệ · '+id;
         const overview = document.createElement('p');
-        const metrics = ['roi','cagr','mdd','mae'].map(key => key.toUpperCase() + ' ' +
-          (Number.isFinite(primary?.[key]) ? primary[key].toLocaleString('vi-VN',
-            {maximumFractionDigits:2}) + '%' : 'N/A')).join(' · ');
         overview.textContent = primary ? (single ? 'Single Test' :
-          'Top 1 · Xếp hạng ' + goal.toUpperCase()) + ' · ' + metrics
+          'Top 1 · Xếp hạng ' + goal.toUpperCase())
           : 'Chưa có ứng viên đủ điều kiện theo tiêu chí hiển thị.';
         if (single && primary?.buyCount === 0) overview.textContent += ' · Không có giao dịch.';
-        drawer.append(info,overview,journalButton('Mở kết quả',()=>{
+        const actions = document.createElement('div');
+        actions.className = 'mis-journal-actions';
+        drawer.append(info,overview);
+        if (primary) drawer.append(researchKpis(document, primary));
+        actions.append(journalButton('Mở kết quả',()=>{
           if(run.v200==='single'){
             savedSingle=run;
             openScreen('research','ces_optimizer.html');
@@ -102,7 +115,10 @@ async function renderJournal() {
             new Option(run.v200==='single'?'Single Test':ranked.has(row)?'Top '+ranked.get(row)+' · #'+(row.candidateOrdinal+1)
               :'Chưa xếp hạng · #'+(row.candidateOrdinal+1),MISStrategy.candidateId(run,row))));
           if (selection?.runId === id) select.value = selection.id;
-          drawer.append(select,journalButton('Chọn cho Tổng quan',async()=>{
+          const label = document.createElement('label');
+          label.append('Cấu hình', select);
+          drawer.append(label);
+          actions.append(journalButton('Chọn cho Tổng quan',async()=>{
             if (asset.value !== coin) return;
             try {
               await MISV200Journal.select(coin,select.value,id);
@@ -116,7 +132,8 @@ async function renderJournal() {
           catch(error){feedback.textContent=error.message;}
         });
         if(selection?.runId===id){remove.disabled=true;remove.title='Hãy chọn cấu hình khác trước khi xóa.';}
-        drawer.append(remove);
+        actions.append(remove);
+        drawer.append(actions);
       });
       drawer.open=expanded.has(id);
       list.append(drawer);
@@ -236,6 +253,25 @@ async function copyTestedToDraft(run, row, feedback) {
   title?.scrollIntoView({block:'start'});
 }
 
+const researchPercent = value => Number.isFinite(value)
+  ? new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(value) + '%' : 'N/A';
+
+function researchKpis(doc, row) {
+  const metrics = doc.createElement('dl');
+  metrics.className = 'mis-tested-kpis';
+  for (const key of ['roi', 'cagr', 'mdd', 'mae']) {
+    const item = doc.createElement('div');
+    const label = doc.createElement('dt');
+    const value = doc.createElement('dd');
+    label.textContent = key.toUpperCase();
+    value.textContent = researchPercent(row[key]);
+    if (Number.isFinite(row[key])) value.dataset.sign = row[key] < 0 ? 'negative' : 'positive';
+    item.append(label, value);
+    metrics.append(item);
+  }
+  return metrics;
+}
+
 function testedConfiguration(host, run, row, saved) {
   const doc = host.ownerDocument;
   const add = (tag, label) => {
@@ -243,24 +279,22 @@ function testedConfiguration(host, run, row, saved) {
     node.textContent = label;
     return node;
   };
-  const percent = value => Number.isFinite(value)
-    ? new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(value) + '%' : 'N/A';
-  const heading = add('h3', 'Cấu hình đã kiểm thử · CES-' + run.mode);
+  const percent = researchPercent;
+  const rank = run.v200 === 'auto' ? MISStrategy.ranking(run).rows.indexOf(row) + 1 : 0;
+  const title = run.v200 === 'single' ? 'Single Test' : rank ? 'Top ' + rank : 'Cấu hình đã kiểm thử';
+  const heading = add('h3', title + ' · CES-' + run.mode);
   heading.className = 'mis-tested-title';
-  const metrics = add('dl', '');
-  metrics.className = 'mis-tested-kpis';
-  for (const key of ['roi', 'cagr', 'mdd', 'mae']) {
-    const item = add('div', '');
-    item.append(add('dt', key.toUpperCase()), add('dd', percent(row[key])));
-    metrics.append(item);
-  }
+  const metrics = researchKpis(doc, row);
   const flex = row.flex;
-  const predicates = add('ul', '');
+  const predicates = add('dl', '');
+  predicates.className = 'mis-tested-indicators';
   const weights = MISStrategy.normalizedWeights(flex.dynamic, flex.strategyVersion === 2);
   flex.dynamic.forEach((indicator, i) => {
     if (!indicator.enabled) return;
     const { name, condition } = describeResearchIndicator(indicator);
-    predicates.append(add('li', name + ' · ' + condition + ' · ' + percent(weights[i])));
+    const item = add('div', '');
+    item.append(add('dt', name + ' · ' + condition), add('dd', percent(weights[i])));
+    predicates.append(item);
   });
   const filters = add('ul', '');
   for (const filter of flex.hardFilters ?? []) {
@@ -282,7 +316,7 @@ function testedConfiguration(host, run, row, saved) {
     'TP ' + (i+1) + ' · ' + percent(leg.pct) + ' coin · tăng ' + percent(leg.gain))),
     add('p','Trailing ' + percent(rules.trail) + ' · ' + percent(trailingAllocation) + ' coin'));
   trades.append(buy,sell);
-  const follow = add('button', 'Chọn cho Tổng quan');
+  const follow = add('button', 'Theo dõi trên Overview');
   follow.className = 'mis-tested-action';
   follow.type = 'button';
   follow.disabled = !saved;
@@ -514,9 +548,9 @@ function collapse(doc, title, nodes, anchor = nodes[0]) {
 function styleResearchGrid(doc) {
   const style = doc.createElement('style');
   style.textContent = `
-    body:has(.mis-research-grid) { max-width:none; margin:0; font-size:14px; }
+    body:has(.mis-research-grid) { max-width:none; margin:0; padding:0; font-size:14px; }
     .mis-research-grid { display:grid; grid-template-columns:minmax(0,1.12fr) minmax(0,1fr) minmax(0,1fr); gap:10px; align-items:start; }
-    .mis-research-grid > section { min-width:0; margin:0; padding:12px; }
+    .mis-research-grid > section { min-width:0; margin:0; padding:12px; border:1px solid #c2d2d8; }
     .mis-research-grid .scroll { overflow:auto; }
     .mis-research-grid button { min-height:36px; }
     .mis-research-grid button:focus-visible { outline:3px solid #176450; outline-offset:2px; }
@@ -526,15 +560,23 @@ function styleResearchGrid(doc) {
     .mis-draft-source > * { display:block; }
     .mis-research-results #results :is(th,td) { padding:4px; white-space:nowrap; font-size:12px; }
     .mis-research-results #results td button { min-height:22px; padding:2px 0; color:#07563f; background:transparent; }
+    .mis-research-results #results thead { background:#e8f1f4; }
     .mis-research-results tr[data-selected] { background:#dff2e7; }
+    .mis-research-results:not(:has(#results table)) .mis-auto-results-title { display:none; }
     .mis-research-results :is(#rank-objective-note,#summary) { margin:5px 0; font-size:.78rem; }
     .mis-research-grid #status { margin:4px 0 8px; padding:7px; background:#e6f3ec; border-radius:6px; font-size:.82rem; }
     .mis-research-grid #status:empty { display:none; }
     .mis-research-grid :is(#save,#v200-save) { width:100%; background:#176450; }
     .mis-tested-title { background:#b8e1f3; padding:.55rem; border-radius:.4rem; }
-    .mis-tested-kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; text-align:center; }
-    .mis-tested-kpis > div { background:#e4f0f5; padding:5px; border-radius:4px; overflow-wrap:anywhere; }
+    .mis-tested-kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; margin:7px 0; text-align:center; }
+    .mis-tested-kpis > div { background:#e4f0f5; border:1px solid #d1e3ea; padding:7px 2px; border-radius:5px; overflow-wrap:anywhere; }
+    .mis-tested-kpis dt { font-size:11px; font-weight:700; }
     .mis-tested-kpis dd { margin:3px 0 0; font-weight:700; }
+    .mis-tested-kpis dd[data-sign=positive] { color:#176450; }
+    .mis-tested-kpis dd[data-sign=negative] { color:#a33d20; }
+    .mis-tested-indicators { margin:0; }
+    .mis-tested-indicators > div { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; padding:3px 0; }
+    .mis-tested-indicators dd { margin:0; font-weight:700; }
     .mis-tested-rules { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin:8px 0; }
     .mis-tested-rules > div { padding:6px; border-radius:6px; background:#e2f6e6; color:#165d43; overflow-wrap:anywhere; }
     .mis-tested-rules > div + div { background:#fff4e9; color:#8b3c12; }
@@ -550,7 +592,12 @@ function styleResearchGrid(doc) {
     #workspace-v200-journal label { display:grid; gap:4px; }
     #workspace-v200-runs details { border:1px solid #d5e7ee; border-radius:6px; margin-top:6px; padding:4px; overflow-wrap:anywhere; }
     #workspace-v200-runs p { font-size:.8rem; margin:5px 0; }
-    #workspace-v200-runs button { margin:3px 4px 3px 0; }
+    #workspace-v200-runs summary { padding:4px; }
+    #workspace-v200-runs summary small { display:block; }
+    #workspace-v200-runs .mis-journal-active { display:block; color:#176450; margin-top:4px; font-weight:700; }
+    #workspace-v200-runs .mis-journal-actions { display:flex; gap:4px; flex-wrap:wrap; margin-top:5px; }
+    #workspace-v200-runs button { margin:0; padding:5px 7px; background:white; color:#142d3b; border:1px solid #91aab1; font-size:.82rem; }
+    #workspace-v200-runs button:nth-child(2):not(:last-child) { background:#176450; color:white; border-color:#176450; }
     [data-v200-search]:not(:has(input:checked)) .mis-scope-values { display:none; }
     .mis-scope-values > div { display:flex; gap:4px; align-items:center; margin:4px 0; }
     .mis-scope-values input { min-width:0; }
@@ -558,13 +605,37 @@ function styleResearchGrid(doc) {
     .mis-research-settings input[type=checkbox] { width:auto; margin-right:.4rem; }
     .mis-research-grid #params table { min-width:0; width:100%; font-size:.85rem; }
     .mis-research-grid #params :is(th,td) { padding:.25rem; overflow-wrap:anywhere; }
-    @media (max-width:1050px) { .mis-research-grid { grid-template-columns:minmax(0,1fr); } }
-    @media (max-width:360px) { .mis-tested-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+    @media (max-width:900px) {
+      .mis-research-grid { grid-template-columns:minmax(0,1fr); }
+      .mis-research-grid input:not([type=checkbox]), .mis-research-grid select,
+      .mis-research-grid button:not(#results button) { min-height:44px; }
+    }
+    @media (max-width:345px) { .mis-tested-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } }
   `;
   doc.head.append(style);
 }
 
-function mountAutoStrategyEditor(doc, setup) {
+function layoutResearchStrategy(doc) {
+  const mode = doc.getElementById('mode');
+  const modeLabel = mode.closest('label');
+  const threshold = doc.getElementById('threshold').closest('label');
+  threshold.firstChild.textContent = 'Ngưỡng CES ≥';
+  for (const option of mode.options) {
+    const value = option.value;
+    option.value = value;
+    option.textContent = 'CES-' + value;
+  }
+  const row = doc.createElement('div');
+  row.className = 'research-strategy-row';
+  const common = threshold.closest('.common');
+  const legacy = [...common.children].filter(field => field !== threshold);
+  common.before(row);
+  row.append(modeLabel, threshold);
+  collapse(doc, 'Điều kiện kế thừa', legacy, common);
+  common.remove();
+}
+
+function mountAutoStrategyEditor(doc) {
   const frame = doc.createElement('iframe');
   frame.title = 'Cấu hình chiến lược dùng chung';
   frame.className = 'mis-common-editor';
@@ -578,16 +649,15 @@ function mountAutoStrategyEditor(doc, setup) {
     const style = editor.createElement('style');
     style.textContent = 'html,body,main{margin:0!important;padding:0!important;background:transparent!important}' +
       'main>:not(.common-conditions):not(.common-indicators):not(dialog){display:none!important}' +
-      '#run,#status{display:none!important}section{padding:6px!important;margin:4px 0!important}' +
+      '#run,#status{display:none!important}section{padding:0!important;margin:0!important;border:0!important}' +
       '#params table{width:100%;min-width:0!important;font-size:.82rem}#params :is(td,th){padding:3px!important}' +
-      '.common{grid-template-columns:1fr!important}dialog{max-width:95%;max-height:80vh;overflow:auto}';
+      'dialog{max-width:95%;max-height:80vh;overflow:auto}';
     editor.head.append(style);
     const threshold = editor.getElementById('threshold');
     const conditions = threshold.closest('section');
     conditions.classList.add('common-conditions');
     conditions.querySelector('h3').hidden = true;
-    const legacyFields = ['drawdown','emaGate'].map(id=>editor.getElementById(id).closest('label'));
-    collapse(editor,'Điều kiện kế thừa',legacyFields);
+    layoutResearchStrategy(editor);
     const indicators = editor.getElementById('params')?.closest('section');
     indicators?.classList.add('common-indicators');
     const rules = editor.getElementById('rulesOpen');
@@ -628,7 +698,7 @@ function refineTool(doc, file) {
     const setup = get('run').closest('section');
     const details = doc.createElement('section');
     const title = doc.createElement('h3');
-    title.textContent = 'Cấu hình đang chọn';
+    title.textContent = 'Chi tiết cấu hình đã test';
     const candidateDetails = get('candidate-details');
     candidateDetails.textContent = 'Chọn một ứng viên để xem chi tiết.';
     details.append(title, candidateDetails);
@@ -640,11 +710,12 @@ function refineTool(doc, file) {
     setup.before(grid);
     grid.append(setup, result, details);
     styleResearchGrid(doc);
-    collapse(doc, 'Phương pháp và kiểm toán', [result.querySelector('small'), get('researchAudit')], get('results'));
+    collapse(doc, 'Phương pháp và kiểm toán', [result.querySelector('small'), get('researchAudit'),
+      get('summary'), get('rank-objective-note')], get('results'));
     const thresholdFields = ['from','to','capital','fee','slip','usePinned','library','import','split']
       .map(id => get(id)?.closest('label'));
     const indicators = doc.querySelector('[data-type]')?.closest('.grid');
-    collapse(doc, 'Dữ liệu / Chi phí', [...thresholdFields, get('importStatus')], get('run'));
+    collapse(doc, 'Dữ liệu / Chi phí', [...thresholdFields, get('importStatus')], get('v200-search-scope'));
     if (indicators) indicators.closest('details').hidden = true;
     result.querySelector('h3').textContent = 'Kết quả nghiên cứu';
     result.querySelector('small').textContent = 'Xếp hạng theo mục tiêu trong mẫu. Kết quả ngoài mẫu chỉ dùng để tham khảo.';
@@ -660,24 +731,25 @@ function refineTool(doc, file) {
     single.textContent = 'Single Test';
     actionRow.append(single,get('run'),get('stop'));
     const mode = get('mode').closest('label');
-    for (const option of get('mode').options) {
-      const value = option.value;
-      option.value = value;
-      option.textContent = 'CES-' + value;
-    }
+    mode.hidden = true;
     setup.querySelector('.mis-draft-source').after(mode);
+    get('v200-search-scope').querySelector('summary').textContent = 'Phạm vi tối ưu Auto';
     const advanced = ['count','mdd','mae','goal'].map(id=>get(id).closest('label'));
     get('v200-search-scope').querySelector('summary').after(...advanced);
     const support = ['v200-restore','progress'].map(get);
     collapse(doc,'Báo cáo và tiến độ',support);
-    result.prepend(get('status'));
+    result.querySelector('h3').after(get('status'));
+    const resultHeading = doc.createElement('h4');
+    resultHeading.className = 'mis-auto-results-title';
+    resultHeading.textContent = 'Top 20 · IS';
+    get('rank-objectives').before(resultHeading);
     const aiReport = [...doc.querySelectorAll('body > section')]
       .find(section => section.querySelector('h3')?.textContent.includes('GitHub Sync'));
     if (aiReport) collapse(doc, 'Xuất báo cáo và đồng bộ GitHub', [aiReport]);
     get('results').after(get('v200-save'));
     const exports = result.querySelector('[data-export]').parentElement;
     collapse(doc,'Xuất kết quả',[exports,get('exportSize')],exports);
-    mountAutoStrategyEditor(doc, setup);
+    mountAutoStrategyEditor(doc);
   }
   if (file === 'ces_optimizer.html') {
     doc.querySelector('h2').hidden = true;
@@ -697,11 +769,15 @@ function refineTool(doc, file) {
     grid.className = 'mis-research-grid';
     data.before(grid);
     grid.append(settings, result, detail);
-    settings.append(common, data);
+    settings.prepend(doc.createElement('h3'), common);
+    settings.append(data);
     const position = data.querySelector('details');
     const rules = get('rulesOpen');
     settings.append(rules);
-    collapse(doc, 'Mua / Bán', [rules]);
+    collapse(doc, 'Mua / Bán', [rules], data);
+    layoutResearchStrategy(doc);
+    common.querySelector('h3').hidden = true;
+    common.classList.add('common-conditions');
     collapse(doc, 'Dữ liệu / Chi phí', [data.querySelector('.fields'), position], data.firstElementChild);
     const actions = doc.createElement('div');
     actions.className = 'mis-research-actions';
@@ -753,6 +829,10 @@ function refineTool(doc, file) {
     update.observe(inventory,{childList:true,subtree:true});
     syncSummary();
   }
+}
+
+function placeResearchJournal(doc) {
+  doc?.querySelector('.mis-research-results :is(#save,#v200-save)')?.after(journalPanel);
 }
 
 function frameFor(route, container = frames) {
@@ -810,7 +890,7 @@ function frameFor(route, container = frames) {
       }
     }
     refineTool(doc, route.file);
-    if (!frame.hidden) doc.querySelector('.mis-research-results')?.append(journalPanel);
+    if (!frame.hidden) placeResearchJournal(doc);
     const resize = () => {
       if (!doc.body || frame.hidden || !frame.getClientRects().length) return;
       const body = doc.body;
@@ -920,7 +1000,7 @@ function render(requested) {
   }
   if (frame) {
     syncAsset(frame.contentDocument);
-    frame.contentDocument?.querySelector('.mis-research-results')?.append(journalPanel);
+    placeResearchJournal(frame.contentDocument);
     frame.dispatchEvent(new Event('workspace-visible'));
     if (selected.file === 'ces_optimizer.html') {
       deliverSingleHandoff(frame);

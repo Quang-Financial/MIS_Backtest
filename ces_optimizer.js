@@ -205,7 +205,7 @@ function edit(i, opener) {
   const preview = () => {
     if (!help.hidden) {
       const { name, condition } = describeIndicator(makeRow(false));
-      help.textContent = name + ' · ' + condition;
+      help.textContent = (legacy ? '' : 'Điều kiện: ') + name + ' · ' + condition;
     }
   };
   dialog.oninput = () => { $('indError').textContent = ''; preview(); };

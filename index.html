@@ -115,8 +115,8 @@
         <section class="overview-card overview-signal" aria-labelledby="signal-title">
           <h2 id="signal-title">Điểm và điều kiện CES</h2>
           <div class="overview-ces-pair">
-            <div class="overview-score"><span id="overview-confirmed-label">CES_Top 1</span><strong id="overview-score">N/A / 100</strong><p id="overview-gap">Còn thiếu điểm: —</p></div>
-            <div class="overview-score provisional"><span>CES_Live</span><strong id="overview-live-ces">N/A / 100</strong><p id="overview-live-coverage" role="status">Chờ dữ liệu có thời điểm xác minh.</p></div>
+            <div class="overview-score" data-missing><span id="overview-confirmed-label">CES_Top 1</span><strong id="overview-score">N/A / 100</strong><p id="overview-gap">Còn thiếu điểm: —</p></div>
+            <div class="overview-score provisional" data-missing><span>CES_Live</span><strong id="overview-live-ces">N/A / 100</strong><p id="overview-live-coverage" role="status">Chờ dữ liệu có thời điểm xác minh.</p></div>
           </div>
           <div class="overview-readiness">
             <label for="overview-readiness-bar"><strong>Mức độ đáp ứng quan sát</strong>
@@ -160,17 +160,19 @@
               </select>
             </label>
           </div>
-          <p id="overview-ranking-label">Top 15</p><p id="overview-ranking-coverage"></p>
+          <div id="overview-ranking-head"><strong id="overview-ranking-label">Top 15</strong><small id="overview-ranking-coverage"></small></div>
           <div id="overview-ranking" class="mis-scroll">
             <table class="overview-ranked">
-              <thead><tr><th scope="col">Top</th><th scope="col">ROI</th><th scope="col">CAGR</th>
+              <thead><tr><th scope="col">Chọn</th><th scope="col">Top</th><th scope="col">ROI</th><th scope="col">CAGR</th>
                 <th scope="col">MDD</th><th scope="col">MAE</th></tr></thead>
               <tbody id="overview-rows"></tbody><tbody id="overview-archived" aria-label="Ứng viên đã chọn ngoài Top 15" hidden></tbody>
             </table>
           </div>
           <div id="overview-single-card" hidden></div>
+          <p id="overview-active-selection" role="status" hidden></p>
+          <p id="overview-save-note" hidden>Lưu lượt mới không tự thay đổi cấu hình đang theo dõi.</p>
           <p id="overview-candidate-note" role="status"></p>
-          <p><a id="overview-research-link" href="#research" hidden>Mở Research</a></p>
+          <p><a id="overview-research-link" href="#research" hidden>Mở Research →</a></p>
         </section>
       </div>
       <div class="overview-meta">

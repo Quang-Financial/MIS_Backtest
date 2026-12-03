@@ -261,7 +261,7 @@ const MISOverview = (() => {
       liveExpiry = setTimeout(updateProvisional, Math.max(1,
         Math.min(marketQuote.asOf,liveAsset.asOf,liveBtc.asOf)+300001-now));
     }
-    at('live-ces').textContent = (Number.isFinite(signal?.score) ? format(signal.score) : 'N/A') + ' / 100';
+    paintScore('live-ces', signal?.score);
     const coverage = 'F&G ' + sentiment.count + '/' + sentiment.expected + ' ngày' +
       ' · Nến ' + (liveAsset ? utc(liveAsset.asOf) : '—') + ' · Giá ' +
       (marketQuote ? utc(marketQuote.asOf) : '—');
@@ -557,21 +557,23 @@ const MISOverview = (() => {
 
   function observationRow(row, candidate, coin, historical = false) {
     const tr = element('tr');
-    const cell = element('th');
-    cell.scope = 'row';
+    const choice = element('td');
+    const rank = element('th', historical ? 'Đã chọn' : row.single ? 'Single Test' : String(row.rank ?? '—'));
+    rank.scope = 'row';
     const button = element('button');
     const selected = row.id === candidate?.id;
-    const marker = element('span', selected ? '✓' : '');
+    const marker = element('span', selected ? '✓' : '○');
     marker.setAttribute('aria-hidden','true');
-    button.append(marker,row.single ? 'Single Test' : historical ? 'Đã chọn' : 'Top ' + row.rank);
+    button.append(marker);
     button.type = 'button';
     button.setAttribute('aria-pressed',String(selected));
+    button.setAttribute('aria-label','Chọn ' + candidateTitle(row));
     button.title = candidateTitle(row) + ' · Run ' + row.runId;
     tr.addEventListener('click', () => {
       if (asset === coin) selectJournalRun(row.v200 ? row.runId : null,row.id);
     });
-    cell.append(button);
-    tr.append(cell,...['roi','cagr','mdd','mae'].map(key=>element('td',metric(row[key]))));
+    choice.append(button);
+    tr.append(choice,rank,...['roi','cagr','mdd','mae'].map(key=>element('td',metric(row[key]))));
     return tr;
   }
 
@@ -603,9 +605,9 @@ const MISOverview = (() => {
     at('goal-control').hidden = single;
     if (ranking) at('goal').value = ranking.goal;
     at('ranking').hidden = single;
-    at('ranking-label').hidden = single;
+    at('ranking-head').hidden = single;
     at('ranking-label').textContent = 'Top 15 · IS';
-    at('ranking-coverage').textContent = ranking?.missing ? ranking.missing + ' ứng viên thiếu chỉ số.' : '';
+    at('ranking-coverage').textContent = single ? '' : visible.length + '/' + rows.length + ' hợp lệ';
     at('rows').replaceChildren(...visible.map(row=>observationRow(row,candidate,asset)));
     at('archived').replaceChildren(...(archived ? [observationRow(candidate,candidate,asset,true)] : []));
     at('archived').hidden = !archived;
@@ -614,7 +616,7 @@ const MISOverview = (() => {
     card.replaceChildren();
     if (single && rows[0]) {
       const row = rows[0];
-      const action = element('button',candidate ? '✓ Single Test · CES-' + row.mode : 'Chọn Single Test · CES-' + row.mode);
+      const action = element('button',(candidate ? '✓ ' : '') + 'Single Test · CES-' + row.mode);
       action.type = 'button';
       action.setAttribute('aria-pressed',String(Boolean(candidate)));
       action.addEventListener('click',()=>selectJournalRun(selectedRun,row.id));
@@ -628,10 +630,15 @@ const MISOverview = (() => {
       card.append(action,metrics);
       if (report.results[0].buyCount===0) card.append(element('p','Không có giao dịch.'));
     }
-    at('observation-config').textContent = candidate ? candidateTitle(candidate) : 'Chọn cấu hình để theo dõi';
+    at('observation-config').hidden = true;
+    const active = at('active-selection');
+    active.hidden = !candidate;
+    active.textContent = candidate ? '✓ ' + (single ? 'Single Test · CES-' + candidate.mode :
+      candidateTitle(candidate)) + ' · ' + selectedRun : '';
+    at('save-note').hidden = false;
     at('research-link').hidden = false;
     at('candidate-note').textContent = archived ? 'Giữ cấu hình đã chọn ngoài Top 15.' :
-      single ? '' : visible.length + '/' + rows.length + ' ứng viên hợp lệ đang hiển thị.';
+      ranking?.missing ? ranking.missing + ' ứng viên thiếu chỉ số.' : '';
     return candidate;
   }
 
@@ -651,8 +658,11 @@ const MISOverview = (() => {
     if (reportV2) return renderJournalCandidates(reportV2);
     at('sources').hidden = true;
     at('single-card').hidden = true;
+    at('observation-config').hidden = false;
+    at('active-selection').hidden = true;
+    at('save-note').hidden = true;
     at('ranking').hidden = false;
-    at('ranking-label').hidden = false;
+    at('ranking-head').hidden = false;
     let inventory;
     try {
       inventory = MISStrategy.candidateInventory(coin);
@@ -799,9 +809,16 @@ const MISOverview = (() => {
     });
   }
 
+  function paintScore(id, value) {
+    const node = at(id);
+    const available = Number.isFinite(value);
+    node.textContent = (available ? format(value) : 'N/A') + ' / 100';
+    node.parentElement.toggleAttribute('data-missing', !available);
+  }
+
   function renderConfirmed(entry, flex) {
     const score = entry?.signal.score;
-    at('score').textContent = (Number.isFinite(score) ? format(score) : 'N/A') + ' / 100';
+    paintScore('score', score);
     at('gap').textContent = 'Còn thiếu điểm: ' +
       (Number.isFinite(score) ? format(Math.max(0, flex.threshold - score)) : '—');
     const signal = entry?.signal;
@@ -1053,7 +1070,7 @@ const MISOverview = (() => {
     currentSnapshot = null;
     liveBasis = confirmedEntry = marketEntry = weeklyMarket = marketQuote = null;
     clearTimeout(liveExpiry);
-    at('live-ces').textContent = 'N/A / 100';
+    paintScore('live-ces');
     at('live-coverage').textContent = 'Chờ dữ liệu có thời điểm xác minh.';
     at('week-comparison').replaceChildren();
     at('identity').textContent = 'Cấu hình và snapshot: chờ dữ liệu';
@@ -1067,7 +1084,7 @@ const MISOverview = (() => {
     at('cycle').textContent = 'Chờ dữ liệu';
     at('price').textContent = 'Chưa có dữ liệu';
     at('price-time').textContent = '—';
-    at('score').textContent = 'N/A / 100';
+    paintScore('score');
     at('gap').textContent = 'Còn thiếu điểm: —';
     at('asof').textContent = 'As-of: — · Nến xác nhận: —';
     at('zone').textContent = 'Chưa có drawdown của tài sản.';
