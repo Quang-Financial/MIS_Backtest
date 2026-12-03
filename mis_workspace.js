@@ -397,10 +397,38 @@ function testedConfiguration(host, run, row, saved, panels = {}) {
     ...(panels.oos ? [panels.oos] : []), follow, use, feedback);
 }
 
+function researchFearIssue(snapshot, signals, bars) {
+  if (bars.length < 2) return '';
+  const from = bars[0].t;
+  const to = bars.at(-1).t;
+  const dayMs = 86400000;
+  let weeks = 0;
+  let missing = 0;
+  let rawDays = 0;
+  for (const [time, signal] of signals) {
+    if (time < from || time > to) continue;
+    const rows = signal.details.filter(row => row.enabled && row.type === 'Fear' && row.frame === '1W');
+    if (!rows.length) continue;
+    weeks++;
+    if (rows.some(row => row.pass == null)) missing++;
+    const week = MISV190Data.weekStart(time - 1);
+    for (let day = week; day < week + 7 * dayMs; day += dayMs) {
+      if (snapshot.fear.has(MISCES.iso(day))) rawDays++;
+    }
+  }
+  if (!missing) return '';
+  const coverage = rawDays ? 'Nguồn đã nạp ' + rawDays + '/' + weeks * 7 + ' ngày Fear & Greed; chỉ dữ liệu có bằng chứng đúng thời điểm mới dùng được.'
+    : 'Nguồn đã nạp không có ngày Fear & Greed trong các tuần này; hãy kiểm tra kết nối hoặc nguồn snapshot.';
+  return 'Thiếu bằng chứng Fear & Greed tuần đúng thời điểm (' + MISCES.iso(from) + ' đến ' +
+    MISCES.iso(to) + '): ' + (weeks - missing) + '/' + weeks + ' tuần đã xác minh. ' + coverage +
+    ' Chọn khoảng đã xác minh nếu có, dùng snapshot đã ghim có đủ bằng chứng, hoặc chủ động tắt Fear & Greed và Hard Filter liên quan trong cài đặt rồi chạy lại.';
+}
+
 window.MISV200={
   save: MISV200Journal.save,
   renderTested: testedConfiguration,
   describeIndicator: describeResearchIndicator,
+  researchFearIssue,
   onDraft: listener => window.addEventListener('mis-research-draft', listener),
   notifyDraft: detail => window.dispatchEvent(new CustomEvent('mis-research-draft', { detail })),
   openSettings:()=>openScreen('research','ces_optimizer.html'),
@@ -718,6 +746,7 @@ function mountAutoStrategyEditor(doc) {
     if (indicators && rules) {
       indicators.append(rules);
       collapse(editor, 'Mua / Bán', [rules]);
+      rules.hidden = false;
     }
     const sync = () => {
       const coin = editor.getElementById('coin');
@@ -829,6 +858,7 @@ function refineTool(doc, file) {
     const rules = get('rulesOpen');
     settings.append(rules);
     collapse(doc, 'Mua / Bán', [rules], data);
+    rules.hidden = false;
     layoutResearchStrategy(doc);
     common.querySelector('h3').hidden = true;
     common.classList.add('common-conditions');

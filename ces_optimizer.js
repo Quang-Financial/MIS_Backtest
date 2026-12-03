@@ -371,8 +371,16 @@ const snapshot=usesPinned?await restorePinnedResearch(coin,t):workspaceStore?awa
 if (expectedSnapshot && snapshot.snapshotId !== expectedSnapshot) {
   throw Error('Snapshot hiện tại không khớp snapshot của ứng viên. Chọn bản đang soạn hoặc đổi nguồn dữ liệu để chạy thử.');
 }
-const {a,b,start,end}=snapshot;if(f<start||t>end)throw Error('Khoảng ngày ngoài dữ liệu');const bars=a.filter(x=>x.t>=f&&x.t<=t),cfg={flex,threshold:flex.threshold,capital,fee,slippage,rules:rules},sig=CESDynamic.signals(a,b,snapshot.fear,cfg).signals;if(bars.length<2||![...sig].some(([d,v])=>d>=f&&d<=t&&Number.isFinite(v.score)))throw Error('Thiếu dữ liệu chỉ báo trong khoảng test');const r=workspaceStore?window.parent.CESAuto.evaluate(a,b,snapshot.fear,bars,cfg,mode):MISCES.simulateCustom(bars,sig,cfg,mode);
-if(!r)throw Error('Thiếu dữ liệu có thể kiểm chứng trong khoảng test.');
+const {a,b,start,end}=snapshot;
+if(f<start||t>end)throw Error('Khoảng ngày ngoài dữ liệu: '+MISCES.iso(start)+' – '+MISCES.iso(end));
+const bars=a.filter(x=>x.t>=f&&x.t<=t);
+if(bars.length<2)throw Error('Cần ít nhất 2 nến ngày trong khoảng test.');
+const cfg={flex,threshold:flex.threshold,capital,fee,slippage,rules};
+const sig=CESDynamic.signals(a,b,snapshot.fear,cfg).signals;
+const inputError = fallback => Error((workspaceStore && window.parent.MISV200.researchFearIssue(snapshot,sig,bars)) || fallback);
+if(![...sig].some(([d,v])=>d>=f&&d<=t&&Number.isFinite(v.score)))throw inputError('Thiếu dữ liệu chỉ báo trong khoảng test. Kiểm tra dữ liệu và độ dài kỳ làm nóng.');
+const r=workspaceStore?window.parent.CESAuto.evaluate(a,b,snapshot.fear,bars,cfg,mode):MISCES.simulateCustom(bars,sig,cfg,mode);
+if(!r)throw inputError('Thiếu dữ liệu có thể kiểm chứng trong khoảng test.');
 const cagr=r.cagr??100*(Math.pow(r.final/capital,365.25*day/(bars.at(-1).t-bars[0].t))-1),weeks=[...sig].filter(([d,v])=>d>=f&&d<=t&&v.valid).length;last={coin,mode,from,to,capital,fee,slippage,flex,rules:cfg.rules,snapshotId:snapshot.snapshotId,roi:r.roi,mdd:r.mdd,mae:r.mae,cagr,buyCount:r.buyCount,cycles:r.cycles,final:r.final,weeks,savedAt:new Date().toISOString()};$('results').innerHTML='<div class="metrics">'+[['ROI',(r.roi>0?'+':'')+fmt(r.roi)+'%'],['MDD',fmt(r.mdd)+'%'],['CAGR',fmt(cagr)+'%'],['MAE',fmt(r.mae)+'%'],['Lệnh mua',r.buyCount],['Tuần đạt',weeks],['Chu kỳ',r.cycles],['Vốn đầu',fmt(capital)+' USDT'],['Vốn cuối',fmt(r.final)+' USDT']].map(([k,v])=>`<div>${k}<strong class="${k==='ROI'?(r.roi>0?'positive':r.roi<0?'negative':''):k==='MDD'?riskClass(r.mdd):k==='MAE'?riskClass(r.mae):''}">${v}</strong></div>`).join('')+'</div>';if(workspaceStore){
   const result={...last,status:'pass',candidateOrdinal:0,equity:r.equity,trades:r.trades};
   pendingV2={snapshot,run:{...last,v200:'single',version:'2.0.0',selected:[result],results:[result],all:[result],requested:1,done:1,partial:false,
