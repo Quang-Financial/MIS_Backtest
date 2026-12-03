@@ -51,7 +51,14 @@
     </div>
     <div id="workspace-research-frames"></div>
     <details id="workspace-v200-journal" class="mis-disclosure">
-      <summary>Nhật ký kết quả đã lưu</summary>
+      <summary>Nhật ký kết quả đã lưu <span id="workspace-v200-count"></span></summary>
+      <label>Lọc lượt chạy
+        <select id="workspace-v200-filter">
+          <option value="all">Tất cả</option>
+          <option value="single">Single Test</option>
+          <option value="auto">Auto Backtest</option>
+        </select>
+      </label>
       <p id="workspace-v200-status" role="status"></p>
       <div id="workspace-v200-runs"></div>
     </details>

@@ -64,6 +64,32 @@ async function verify(browser, width) {
     await single.locator('.mis-draft-source').filter({hasText:'Đã chỉnh sửa'}).waitFor();
     assert.equal(await threshold.inputValue(),'2');
     assert.equal(await single.locator('#mode').inputValue(),'B');
+    await page.evaluate(async () => {
+      const {runs} = await MISV200Journal.read('BTC');
+      const {run} = runs[0];
+      const snapshot = await MISV200Journal.snapshot(run.provenance.snapshotId);
+      await MISV200Journal.save(run,snapshot);
+      await MISV200Journal.save({...run,v200:'auto',results:[],
+        provenance:{...run.provenance,runId:'empty-auto'}},snapshot);
+      await MISV200Journal.select('BTC',null,run.provenance.runId);
+      let guarded = false;
+      try { await MISV200Journal.remove('BTC',run.provenance.runId); }
+      catch (error) { guarded = error.message.includes('đang dùng'); }
+      if (!guarded) throw Error('Active run was not protected');
+    });
+    const journal = single.locator('#workspace-v200-journal');
+    assert.equal(await journal.getAttribute('open'),null);
+    await journal.locator(':scope > summary').click();
+    const filter = journal.locator('#workspace-v200-filter');
+    await filter.selectOption('auto');
+    const autoCard = journal.locator('#workspace-v200-runs summary').filter({hasText:'Auto Backtest'});
+    await autoCard.click();
+    await journal.getByText('Chưa có ứng viên đủ điều kiện theo tiêu chí hiển thị.').waitFor();
+    assert.equal(await journal.getByRole('button',{name:'Chọn cho Tổng quan'}).count(),0);
+    await filter.selectOption('single');
+    await journal.locator('#workspace-v200-runs summary').filter({hasText:'Single Test'}).click();
+    assert.equal(await journal.getByRole('button',{name:'Xóa lượt'}).isDisabled(),true);
+    assert.equal(await page.evaluate(async () => (await MISV200Journal.read('BTC')).runs.length),2);
     assert.deepEqual(errors, []);
     console.log('A01 confirmed/cancel, immutable journal, draft provenance and reload:',width);
   } finally {

@@ -23,6 +23,7 @@ let singleHandoff;
 const library = document.querySelector('#workspace-library');
 const research = document.querySelector('#workspace-research');
 const journalPanel = document.querySelector('#workspace-v200-journal');
+const journalFilter = journalPanel.querySelector('#workspace-v200-filter');
 let journalRequest = 0;
 let autoHandoff;
 let savedSingle;
@@ -54,22 +55,37 @@ async function renderJournal() {
   try {
     const {runs,selection}=await MISV200Journal.read(coin);
     if(sequence!==journalRequest||coin!==asset.value||activeScreen!=='research')return;
+    const filter = journalFilter.value;
+    const visible = runs.filter(({run}) => filter === 'all' || run.v200 === filter);
+    journalPanel.querySelector('#workspace-v200-count').textContent = '(' + runs.length + ')';
     list.replaceChildren();
-    if(!runs.length)list.textContent='Chưa có lượt V2.0.0 đã lưu.';
-    for(const {run,savedAt} of runs) {
+    if (!visible.length) list.textContent = runs.length
+      ? 'Chưa có lượt theo bộ lọc này.' : 'Chưa có lượt V2.0.0 đã lưu.';
+    for (const {run,savedAt} of visible) {
       const id=run.provenance.runId;
       const rows=MISStrategy.eligibleInSample(run);
       const drawer=document.createElement('details');
       drawer.dataset.run=id;
       const summary=document.createElement('summary');
-      const mode=run.v200==='single'?'Single Test':'Auto Research';
+      const single = run.v200 === 'single';
+      const mode = single ? 'Single Test' : 'Auto Backtest';
+      const {rows:ranking,goal} = MISStrategy.ranking(run);
+      const primary = single ? rows[0] : ranking[0];
       summary.textContent=mode+' · '+coin+' · CES-'+run.mode+' · '+new Date(savedAt).toLocaleString('vi-VN');
       drawer.append(summary);
       drawer.addEventListener('toggle',()=>{
         if(!drawer.open||drawer.childElementCount>1)return;
         const info=document.createElement('p');
-        info.textContent=run.from+' → '+run.to+' · '+rows.length+' cấu hình · '+id.slice(0,8);
-        drawer.append(info,journalButton('Mở kết quả',()=>{
+        info.textContent=run.from+' → '+run.to+' · '+rows.length+' ứng viên hợp lệ · '+id;
+        const overview = document.createElement('p');
+        const metrics = ['roi','cagr','mdd','mae'].map(key => key.toUpperCase() + ' ' +
+          (Number.isFinite(primary?.[key]) ? primary[key].toLocaleString('vi-VN',
+            {maximumFractionDigits:2}) + '%' : 'N/A')).join(' · ');
+        overview.textContent = primary ? (single ? 'Single Test' :
+          'Top 1 · Xếp hạng ' + goal.toUpperCase()) + ' · ' + metrics
+          : 'Chưa có ứng viên đủ điều kiện theo tiêu chí hiển thị.';
+        if (single && primary?.buyCount === 0) overview.textContent += ' · Không có giao dịch.';
+        drawer.append(info,overview,journalButton('Mở kết quả',()=>{
           if(run.v200==='single'){
             savedSingle=run;
             openScreen('research','ces_optimizer.html');
@@ -81,19 +97,21 @@ async function renderJournal() {
         if(rows.length){
           const select=document.createElement('select');
           select.setAttribute('aria-label','Ứng viên đã lưu');
-          const ranking=MISStrategy.ranking(run).rows;
           const ranked=new Map(ranking.map((row,index)=>[row,index+1]));
           select.replaceChildren(...[...ranking,...rows.filter(row=>!ranked.has(row))].map(row=>
             new Option(run.v200==='single'?'Single Test':ranked.has(row)?'Top '+ranked.get(row)+' · #'+(row.candidateOrdinal+1)
               :'Chưa xếp hạng · #'+(row.candidateOrdinal+1),MISStrategy.candidateId(run,row))));
-          if(selection?.runId===id)select.value=selection.id;
+          if (selection?.runId === id) select.value = selection.id;
           drawer.append(select,journalButton('Chọn cho Tổng quan',async()=>{
-            try {await MISV200Journal.select(coin,select.value,id);feedback.textContent='Đã chọn cấu hình cho Tổng quan.';}
-            catch(error){feedback.textContent=error.message;}
+            if (asset.value !== coin) return;
+            try {
+              await MISV200Journal.select(coin,select.value,id);
+              feedback.textContent='Đã chọn cấu hình cho Tổng quan.';
+            } catch(error){feedback.textContent=error.message;}
           }));
         }
         const remove=journalButton('Xóa lượt',async()=>{
-          if(!confirm('Xóa lượt đã lưu khỏi nhật ký trên thiết bị này?'))return;
+          if (asset.value !== coin || !confirm('Xóa lượt đã lưu khỏi nhật ký trên thiết bị này?')) return;
           try{await MISV200Journal.remove(coin,id);feedback.textContent='Đã xóa lượt.';}
           catch(error){feedback.textContent=error.message;}
         });
@@ -108,6 +126,10 @@ async function renderJournal() {
   }
 }
 journalPanel.addEventListener('toggle',renderJournal);
+journalFilter.addEventListener('change',renderJournal);
+window.addEventListener('mis-ranking-view', event => {
+  if (event.detail.asset === asset.value) renderJournal();
+});
 function describeResearchIndicator(row) {
   if (!row) return { name: 'Chỉ báo tham chiếu không còn', condition: 'Chọn lại chỉ báo' };
   const display = value => Number.isFinite(value) ? String(value) : '—';
@@ -493,7 +515,9 @@ function styleResearchGrid(doc) {
     '.mis-tested-kpis>div{background:#eef5f8;text-align:center;border-radius:4px;padding:4px;overflow-wrap:anywhere}' +
     '.mis-tested-kpis dd{margin:0}.mis-research-actions{display:flex;flex-wrap:wrap;gap:6px}' +
     '.mis-research-grid :is(.mis-research-selection,.mis-research-settings) ul{padding-left:1.2rem}' +
-    '.mis-research-grid #workspace-v200-journal{display:block;margin-top:.8rem}' +
+    '.mis-research-grid #workspace-v200-journal{display:block;margin-top:.8rem;border:1px solid #c2d2d8;border-radius:7px;padding:4px 8px}' +
+    '#workspace-v200-journal label{display:grid;gap:4px}#workspace-v200-journal #workspace-v200-runs details{border:1px solid #d5e7ee;border-radius:6px;margin-top:6px;padding:4px;overflow-wrap:anywhere}' +
+    '#workspace-v200-journal #workspace-v200-runs p{font-size:.8rem;margin:5px 0}#workspace-v200-journal #workspace-v200-runs button{margin:3px 4px 3px 0}' +
     '[data-v200-search]:not(:has(input:checked)) .mis-scope-values{display:none}.mis-scope-values>div{display:flex;gap:4px;align-items:center;margin:4px 0}.mis-scope-values input{min-width:0}.mis-research-settings fieldset{min-width:0;border:1px solid #d4e0e7;border-radius:6px;margin:.45rem 0;padding:.45rem}.mis-research-settings input[type=checkbox]{width:auto;margin-right:.4rem}' +
     '.mis-research-grid #params table{min-width:0;width:100%;font-size:.85rem}' +
     '.mis-research-grid #params :is(th,td){padding:.25rem;overflow-wrap:anywhere}' +

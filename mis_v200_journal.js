@@ -52,8 +52,20 @@ const MISV200Journal = (() => {
     await withResearchReports('readwrite', async store => {
       if (runId) {
         const record = await storageRequest(store.get(key('run',coin+':'+runId)));
-        if (record?.run.coin !== coin || !MISStrategy.eligibleInSample(record.run)
-          .some(row=>MISStrategy.candidateId(record.run,row)===id)) throw Error('Cấu hình không còn trong nhật ký.');
+        if (record?.run.coin !== coin) throw Error('Lượt chạy không còn trong nhật ký.');
+        const run = record.run;
+        const possible = MISStrategy.eligibleInSample(run);
+        const valid = value => possible.some(row => MISStrategy.candidateId(run,row) === value);
+        const memoryKey = key('selection',coin+':'+runId);
+        if (!id) {
+          const previous = await storageRequest(store.get(memoryKey));
+          const active = await storageRequest(store.get(key('selected',coin)));
+          const retained = previous ?? (active?.runId === runId ? active.id : undefined);
+          const first = (run.v200 === 'single' ? possible : MISStrategy.ranking(run).rows)[0];
+          id = valid(retained) ? retained : first && MISStrategy.candidateId(run,first);
+        }
+        if (!valid(id)) throw Error('Cấu hình không còn trong nhật ký hoặc không đủ điều kiện.');
+        await storageRequest(store.put(id,memoryKey));
       }
       await storageRequest(store.put({id,runId},key('selected',coin)));
     });
@@ -68,6 +80,7 @@ const MISV200Journal = (() => {
       const selection = await storageRequest(store.get(key('selected',coin)));
       if (selection?.runId === runId) throw Error('Hãy chọn cấu hình khác trước khi xóa lượt đang dùng.');
       await storageRequest(store.delete(name));
+      await storageRequest(store.delete(key('selection',coin+':'+runId)));
     });
     publish(coin);
   }
