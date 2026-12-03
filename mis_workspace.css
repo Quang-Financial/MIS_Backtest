@@ -313,3 +313,32 @@ body:has(#workspace-nav a[href="#research"][aria-current]) main { max-width: 150
 }
 
 #workspace-v200-journal details { margin: .5rem 0; }
+
+
+.overview-sources { display:grid; gap:7px; margin:8px 0; }
+.overview-sources label { display:grid; gap:3px; font-size:.82rem; font-weight:600; }
+.overview-sources select {
+  width:100%; min-width:0; border:1px solid #c2d2d8; border-radius:6px;
+  min-height:36px; padding:5px 7px; background:white; color:inherit; font:inherit;
+}
+.overview-readiness { grid-column:1/-1; min-width:0; }
+.overview-readiness label { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px; }
+.overview-readiness progress { width:100%; accent-color:#176450; }
+.overview-readiness small { color:#475e68; }
+.overview-indicator-card {
+  min-width:0; border:1px solid #d4e0e7; border-radius:6px;
+  padding:6px; background:#edf5f8; font-size:.82rem; overflow-wrap:anywhere;
+}
+.overview-indicator-card dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; margin:4px 0 0; }
+.overview-indicator-card dl div { min-width:0; background:white; border-radius:4px; padding:3px 5px; }
+.overview-indicator-card dt { font-size:.72rem; color:#475e68; }
+.overview-indicator-card dd { margin:2px 0 0; font-weight:700; }
+#overview-single-card { background:#edf5f8; border-radius:6px; padding:6px; }
+#overview-single-card button { width:100%; text-align:left; }
+#workspace-overview .overview-ranked th:first-child { width:26%; }
+#overview-ranking { max-height:330px; overflow:auto; }
+#overview-ranking thead { position:sticky; top:0; z-index:1; }
+@media (max-width:900px) {
+  .overview-observation { order:-1; }
+  #overview-ranking { max-height:255px; }
+}

@@ -111,11 +111,15 @@
         <section class="overview-card overview-signal" aria-labelledby="signal-title">
           <h2 id="signal-title">Điểm và điều kiện CES</h2>
           <div class="overview-ces-pair">
-            <div class="overview-score"><span id="overview-confirmed-label">CES_Top 1</span><strong id="overview-score">— / 100</strong><p id="overview-gap">Còn thiếu điểm: —</p></div>
-            <div class="overview-score provisional"><span>CES_Live</span><strong id="overview-live-ces">— / 100</strong><p id="overview-live-coverage" role="status">Chờ dữ liệu có thời điểm xác minh.</p></div>
+            <div class="overview-score"><span id="overview-confirmed-label">CES_Top 1</span><strong id="overview-score">N/A / 100</strong><p id="overview-gap">Còn thiếu điểm: —</p></div>
+            <div class="overview-score provisional"><span>CES_Live</span><strong id="overview-live-ces">N/A / 100</strong><p id="overview-live-coverage" role="status">Chờ dữ liệu có thời điểm xác minh.</p></div>
           </div>
-          <p><strong>Mức độ đáp ứng quan sát</strong> <output id="overview-readiness">N/A</output>
-            <small>Chỉ tham khảo, không dùng để ra tín hiệu BUY.</small></p>
+          <div class="overview-readiness">
+            <label for="overview-readiness-bar"><strong>Mức độ đáp ứng quan sát</strong>
+              <output id="overview-readiness">N/A</output></label>
+            <progress id="overview-readiness-bar" max="100" hidden></progress>
+            <small>Chỉ tham khảo, không dùng để ra tín hiệu BUY.</small>
+          </div>
           <ol id="overview-gates" class="overview-gates">
             <li>Drawdown BTC <strong id="overview-gate-dd">Chờ dữ liệu</strong></li>
             <li>Giá đóng tuần dưới EMA200W <strong id="overview-gate-ema">Chờ dữ liệu</strong></li>
@@ -135,8 +139,32 @@
         </section>
         <section class="overview-card overview-observation" aria-labelledby="overview-observation-title">
           <h2 id="overview-observation-title">Cấu hình quan sát</h2>
-          <div class="overview-observation-head"><strong id="overview-observation-config"></strong><label id="overview-mode-control" hidden>Chế độ <select id="overview-mode"></select></label></div>
-          <p id="overview-ranking-label">Top 15</p><p id="overview-ranking-coverage"></p><div class="mis-scroll"><table class="overview-ranked"><thead><tr><th scope="col">Top</th><th scope="col">ROI</th><th scope="col">MDD</th><th scope="col">MAE</th></tr></thead><tbody id="overview-rows"></tbody><tbody id="overview-archived" aria-label="Lựa chọn từ lượt trước" hidden></tbody></table></div>
+          <div class="overview-observation-head"><strong id="overview-observation-config"></strong>
+            <label id="overview-mode-control" hidden>Chế độ <select id="overview-mode"></select></label>
+          </div>
+          <div id="overview-sources" class="overview-sources" hidden>
+            <label>Nguồn cấu hình
+              <select id="overview-run-source">
+                <option value="auto">Auto Backtest</option><option value="single">Single Test</option>
+              </select>
+            </label>
+            <label>Lượt nghiên cứu đã lưu <select id="overview-run"></select></label>
+            <label id="overview-goal-control">Xếp hạng theo
+              <select id="overview-goal">
+                <option value="roi">ROI</option><option value="cagr">CAGR</option>
+                <option value="mdd">MDD</option><option value="mae">MAE</option>
+              </select>
+            </label>
+          </div>
+          <p id="overview-ranking-label">Top 15</p><p id="overview-ranking-coverage"></p>
+          <div id="overview-ranking" class="mis-scroll">
+            <table class="overview-ranked">
+              <thead><tr><th scope="col">Top</th><th scope="col">ROI</th><th scope="col">CAGR</th>
+                <th scope="col">MDD</th><th scope="col">MAE</th></tr></thead>
+              <tbody id="overview-rows"></tbody><tbody id="overview-archived" aria-label="Ứng viên đã chọn ngoài Top 15" hidden></tbody>
+            </table>
+          </div>
+          <div id="overview-single-card" hidden></div>
           <p id="overview-candidate-note" role="status"></p>
           <p><a id="overview-research-link" href="#research" hidden>Mở Research</a></p>
           <button id="overview-refresh" type="button"><span aria-hidden="true">⟳</span> Cập nhật dữ liệu</button>
