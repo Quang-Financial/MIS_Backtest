@@ -39,11 +39,9 @@ async function run(browser,width){
     await nav('research');
     await tool('Auto Research');
     const auto=page.frameLocator('iframe[title="Auto Research"]');
+    await auto.locator('summary').filter({hasText:'Dữ liệu / Chi phí'}).click();
     await auto.locator('#from').fill('2022-06-01');
     await auto.locator('#to').fill('2024-03-01');
-    // Pre-existing source details wrap split date.
-    const sources=auto.locator('summary').filter({hasText:'Nguồn cấu hình và dữ liệu'});
-    if(await sources.count()&&!(await auto.locator('#split').isVisible()))await sources.click();
     await auto.locator('#split').fill('2022-10-01');
     await auto.locator('#mdd').fill('100');
     await auto.locator('#mae').fill('100');

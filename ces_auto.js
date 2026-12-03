@@ -324,7 +324,7 @@ function refreshSearchScope(){
       group==='s'?item.type==='MACD':
       group==='tf'?!['legacy','Fear'].includes(item.type):true);
     select.replaceChildren(...eligible.map(item=>new Option(
-      group==='hardFilters'?item.type+' · '+item.id:CESDynamic.name(item)+' · '+item.id.slice(0,8),item.id)));
+      group==='hardFilters'?item.type+' · '+item.id:window.parent.MISV200.describeIndicator(item).name,item.id)));
     if(eligible.some(item=>before.includes(item.id))){
       for(const option of select.options)option.selected=before.includes(option.value);
     }else {
