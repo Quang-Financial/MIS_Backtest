@@ -17,6 +17,10 @@ const MISV200Journal = (() => {
   async function save(run, snapshot) {
     if (run.partial || !run.provenance?.runId || !snapshot?.snapshotId ||
         run.provenance.snapshotId !== snapshot.snapshotId) throw Error('Kết quả hoặc snapshot chưa hoàn tất.');
+    const source = run.provenance.fearRetro;
+    const archivedSource = snapshot.fearRetro;
+    if (source?.policy !== archivedSource?.policy || source?.provider !== archivedSource?.provider ||
+        source?.retrievedAt !== archivedSource?.retrievedAt) throw Error('Chính sách dữ liệu Fear & Greed không khớp snapshot.');
     const id = run.provenance.runId;
     const digest = await researchHash(run);
     await withResearchReports('readwrite', async store => {

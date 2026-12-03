@@ -592,7 +592,7 @@ const MISOverview = (() => {
     run.replaceChildren(...journal.runs.filter(({run})=>run.v200===report.v200 &&
       MISStrategy.eligibleInSample(run).length).map(({run,savedAt})=>new Option(
       'CES-' + run.mode + ' · ' + new Date(savedAt).toLocaleString('vi-VN') + ' · ' +
-      run.provenance.runId.slice(0,8),run.provenance.runId)));
+      run.provenance.runId.slice(0,8) + (run.provenance.fearRetro ? ' · Fear hồi cứu' : ''),run.provenance.runId)));
     run.value = selectedRun;
     const single = report.v200 === 'single';
     const ranking = single ? null : MISStrategy.ranking(report);
@@ -636,8 +636,10 @@ const MISOverview = (() => {
     active.textContent = candidate ? '✓ ' + candidateTitle(candidate) + ' · ' + selectedRun : '';
     at('save-note').hidden = false;
     at('research-link').hidden = false;
-    at('candidate-note').textContent = archived ? 'Giữ cấu hình đã chọn ngoài Top 15.' :
-      ranking?.missing ? ranking.missing + ' ứng viên thiếu chỉ số.' : '';
+    at('candidate-note').textContent = [
+      archived ? 'Giữ cấu hình đã chọn ngoài Top 15.' : ranking?.missing ? ranking.missing + ' ứng viên thiếu chỉ số.' : '',
+      report.provenance.fearRetro ? 'Nguồn kết quả Research đã lưu: Fear & Greed hồi cứu · ' + report.provenance.fearRetro.provider + '.' : ''
+    ].filter(Boolean).join(' ');
     return candidate;
   }
 

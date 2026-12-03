@@ -84,7 +84,7 @@ async function fullDaily(coin, volumeByTime = null) {
   const earliest = okx[0]?.t ?? Infinity;
   return [...legacy.filter(row => row.t < earliest), ...okx];
 }
-async function fearDaily(observedByDate = null, announce = true, capture = null) {
+async function fetchFearHistory(announce) {
   if (announce) status('Đang tải Fear & Greed lịch sử...');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
@@ -93,14 +93,24 @@ async function fearDaily(observedByDate = null, announce = true, capture = null)
     if (!response.ok) throw Error('Fear Index HTTP ' + response.status);
     const payload = await response.json();
     if (!Array.isArray(payload.data)) throw Error('Fear Index: phản hồi không hợp lệ');
-    const observedAt = Date.now();
+    return { rows: payload.data, retrievedAt: Date.now() };
+  } catch (error) {
+    throw Error('Không tải được Fear & Greed: ' + (error.name === 'AbortError' ? 'quá 20 giây' : error.message));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+const fearProviderInteger = raw => typeof raw === 'number' || (typeof raw === 'string' && /^\d+$/.test(raw.trim()))
+  ? Number(raw) : NaN;
+
+async function fearDaily(observedByDate = null, announce = true, capture = null) {
+  const { rows, retrievedAt: observedAt } = await fetchFearHistory(announce);
+  try {
     if (observedByDate || capture) {
       // Alternative.me provides strings. A blank or null score must never appear as an observed zero.
-      const integer = raw => typeof raw === 'number' || (typeof raw === 'string' && /^\d+$/.test(raw.trim()))
-        ? Number(raw) : NaN;
-      for (const row of payload.data) {
-        const timestamp = integer(row?.timestamp);
-        const value = integer(row?.value);
+      for (const row of rows) {
+        const timestamp = fearProviderInteger(row?.timestamp);
+        const value = fearProviderInteger(row?.value);
         if (Number.isSafeInteger(timestamp) && timestamp > 0 && timestamp <= 8640000000000 &&
             Number.isInteger(value) && value >= 0 && value <= 100) {
           observedByDate?.set(MISCES.iso(timestamp * 1000), value);
@@ -110,14 +120,51 @@ async function fearDaily(observedByDate = null, announce = true, capture = null)
       }
     }
     // Preserve the established CES input contract.
-    return new Map(payload.data.map(row => [MISCES.iso(Number(row.timestamp) * 1000), Number(row.value)])
+    return new Map(rows.map(row => [MISCES.iso(Number(row.timestamp) * 1000), Number(row.value)])
       .filter(row => Number.isFinite(row[1])));
   } catch (error) {
-    throw Error('Không tải được Fear & Greed: ' + (error.name === 'AbortError' ? 'quá 20 giây' : error.message));
-  } finally {
-    clearTimeout(timer);
+    throw Error('Không tải được Fear & Greed: ' + error.message);
   }
 }
+
+function parseResearchFear(rows, retrievedAt) {
+  const daily = new Map();
+  const issues = new Map();
+  for (const row of rows) {
+    const timestamp = fearProviderInteger(row?.timestamp);
+    if (!Number.isSafeInteger(timestamp) || timestamp <= 0 || timestamp > 8640000000000) {
+      throw Error('Alternative.me trả ngày Fear & Greed không hợp lệ.');
+    }
+    if (timestamp * 1000 > retrievedAt) continue;
+    const date = MISCES.iso(timestamp * 1000);
+    const value = fearProviderInteger(row?.value);
+    if (issues.has(date)) continue;
+    if (!Number.isInteger(value) || value < 0 || value > 100) {
+      issues.set(date, 'invalid');
+    } else if (daily.has(date)) {
+      issues.set(date, daily.get(date) === value ? 'duplicate' : 'conflict');
+    } else {
+      daily.set(date, value);
+      continue;
+    }
+    daily.delete(date);
+  }
+  return { daily, issues: [...issues].sort(([a],[b])=>a.localeCompare(b)) };
+}
+
+async function fetchResearchRetroFear() {
+  let retrievedAt = null;
+  const source = { policy:MISV190Data.researchFearPolicy, provider:'Alternative.me' };
+  try {
+    const history = await fetchFearHistory(true);
+    retrievedAt = history.retrievedAt;
+    const {daily,issues} = parseResearchFear(history.rows,retrievedAt);
+    return { fear:daily, evidence:{fearRetro:{...source,retrievedAt,issues}} };
+  } catch (error) {
+    return { fear:new Map(), evidence:{fearRetro:{...source,retrievedAt,issues:[],error:error.message}} };
+  }
+}
+
 function validate(bars, name) {
   if (bars.length) MISCES.validateDailyDates(bars, name);
   const fullWeeks = MISCES.aggregate(bars, 'week').filter(bar => bar.n === 7).length;
@@ -156,23 +203,45 @@ async function researchSnapshot(coin, assetBars, btcBars, fear, requestedEnd = I
   const closed = bars => bars.filter(row => row.t <= cutoff);
   const aligned = alignSignalData(coin, closed(assetBars), closed(btcBars));
   const sentiment = new Map([...fear].filter(([date]) => date <= MISCES.iso(aligned.end)).sort(([a], [b]) => a.localeCompare(b)));
-  const schema = evidence ? 2 : 1;
-  const data = evidence ? { observedRows: evidence.observedRows.filter(row => row.observedAt <= now)
+  const retro = evidence?.fearRetro;
+  const schema = retro ? 3 : evidence ? 2 : 1;
+  const dayLimit = MISCES.iso(aligned.end);
+  const data = retro ? { fearRetro:{...retro,issues:retro.issues.filter(([date])=>date<=dayLimit)} }
+    : evidence ? { observedRows: evidence.observedRows.filter(row => row.observedAt <= now)
     .sort((a,b) => a.day-b.day || a.observedAt-b.observedAt || a.value-b.value) } : {};
-  if (evidence) sentiment.observedRows = data.observedRows;
+  if (data.observedRows) sentiment.observedRows = data.observedRows;
   const snapshotId = await researchHash({ schema, coin, cutoff: aligned.end,
     asset: aligned.a, btc: aligned.b, fear: [...sentiment], ...data });
   return { ...aligned, fear: sentiment, snapshotId, ...(evidence ? { schema, ...data } : {}) };
 }
 
-async function buildResearchInput(coin, requestedEnd = Infinity) {
+async function buildResearchInput(coin, requestedEnd = Infinity, { retrospective = false } = {}) {
   const volume = new Map(), observedRows = [];
-  const [prices, fear, reference] = await Promise.all([
-    fullDaily(coin, volume), fearDaily(null, true, observedRows).catch(() => new Map()),
+  const sentiment = retrospective ? fetchResearchRetroFear() :
+    fearDaily(null, true, observedRows).catch(() => new Map()).then(fear=>({fear,evidence:{observedRows}}));
+  const [prices, {fear,evidence}, reference] = await Promise.all([
+    fullDaily(coin, volume), sentiment,
     coin === 'BTC' ? null : fullDaily('BTC')
   ]);
   const bars = volumeBars(prices, volume);
-  return researchSnapshot(coin, bars, reference ?? bars, fear, requestedEnd, Date.now(), { observedRows });
+  return researchSnapshot(coin, bars, reference ?? bars, fear, requestedEnd, Date.now(), evidence);
+}
+
+function researchFearProvenance(snapshot, from, to) {
+  const source = snapshot.fearRetro;
+  if (!source) return null;
+  const dayMs = 86400000;
+  const firstCutoff = MISV190Data.weekStart(Math.max(snapshot.start,from) + 6 * dayMs);
+  const lastCutoff = MISV190Data.weekStart(Math.min(snapshot.end,to));
+  const start = firstCutoff - 7 * dayMs;
+  const expected = firstCutoff <= lastCutoff ? (lastCutoff - start) / dayMs : 0;
+  let available = 0;
+  for (let i=0;i<expected;i++) {
+    if (snapshot.fear.has(MISCES.iso(start + i * dayMs))) available++;
+  }
+  return { policy:source.policy, provider:source.provider, retrievedAt:source.retrievedAt,
+    dailyCoverage:{ from:expected ? MISCES.iso(start) : null, to:expected ? MISCES.iso(lastCutoff-dayMs) : null, available, expected },
+    limitation:'Chuỗi ngày hồi cứu của nhà cung cấp có thể được hiệu chỉnh sau ngày đánh giá.' };
 }
 
 function volumeBars(bars, volume) {
@@ -262,7 +331,12 @@ function pinnedResearchSnapshot(coin, value) {
 async function restorePinnedResearch(coin, requestedEnd) {
   const saved = await pinnedResearchSnapshot(coin);
   if (!saved || saved.end !== requestedEnd) throw Error('Snapshot đã ghim không khớp tài sản và ngày kết thúc');
-  const restored = await researchSnapshot(coin, saved.a, saved.b, saved.fear, saved.end, Date.now(), saved.schema === 2 ? { observedRows: saved.observedRows } : null);
+  if (saved.schema === 3 && saved.fearRetro?.policy !== MISV190Data.researchFearPolicy) {
+    throw Error('Chính sách Fear & Greed trong snapshot đã ghim không hợp lệ.');
+  }
+  const evidence = saved.schema === 2 ? {observedRows:saved.observedRows}
+    : saved.schema === 3 ? {fearRetro:saved.fearRetro} : null;
+  const restored = await researchSnapshot(coin, saved.a, saved.b, saved.fear, saved.end, Date.now(), evidence);
   if (restored.snapshotId !== saved.snapshotId) throw Error('Hash snapshot đã ghim không hợp lệ');
   return restored;
 }

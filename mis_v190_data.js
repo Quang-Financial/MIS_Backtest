@@ -27,6 +27,20 @@
     return sentiment(rows, start, start + expected * day, asOf, expected);
   }
 
+  const researchFearPolicy = 'alternative-me-closed-utc-week-v1';
+
+  function researchRetroWeek(daily, asOf) {
+    if (!Number.isFinite(asOf)) return null;
+    const closedAt = weekStart(asOf);
+    let sum = 0;
+    for (let time = closedAt - week; time < closedAt; time += day) {
+      const value = daily.get(date(time));
+      if (!Number.isInteger(value) || value < 0 || value > 100) return null;
+      sum += value;
+    }
+    return sum / 7;
+  }
+
   function mfiSeries(bars, frame, period, calculate) {
     const input = [];
     const positions = [];
@@ -79,7 +93,7 @@
     return { state: 'buy', leg: position.filled + 1, pct: next.pct };
   }
 
-  const api = { weekStart, weeklyFear, mfiSeries, withVolume, liveDecision, date };
+  const api = { weekStart, weeklyFear, researchFearPolicy, researchRetroWeek, mfiSeries, withVolume, liveDecision, date };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MISV190Data = api;
 })(globalThis);

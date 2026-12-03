@@ -60,10 +60,14 @@ async function runAuto(tool,pinned=false) {
 }
 
 async function seedFearCase(page,kind) {
-  if(kind==='default')return;
   await page.evaluate(async ({kind,to})=>{
     const draft=MISStrategy.draftV2('BTC');
     const fear=draft.flex.dynamic.find(row=>row.type==='Fear');
+    if(kind==='default'||kind==='zero-weight'){
+      // F007 checks the original policy by replaying an original-policy pin.
+      const snapshot=await buildResearchInput('BTC',Date.parse(to));
+      await pinnedResearchSnapshot('BTC',snapshot);
+    }
     if(kind==='zero-weight')fear.weight=0;
     if(kind==='fear-disabled'){
       fear.enabled=false;
@@ -97,8 +101,9 @@ async function checkFear(browser,kind) {
     await seedFearCase(page,kind);
     const initial=await drafts(page);
     const blocked=kind==='default'||kind==='zero-weight';
+    const pinned=blocked||kind==='pinned';
     const single=singleFor(page);
-    const status=await runSingle(single,kind==='pinned');
+    const status=await runSingle(single,pinned);
     const singleStatus=await status.textContent();
     if(blocked){
       assert.match(singleStatus,fearMessage);
@@ -123,7 +128,7 @@ async function checkFear(browser,kind) {
     }
     await single.getByRole('button',{name:'Auto Backtest',exact:true}).click();
     const auto=autoFor(page);
-    const autoOutput=await runAuto(auto,kind==='pinned');
+    const autoOutput=await runAuto(auto,pinned);
     const autoStatus=await autoOutput.textContent();
     if(blocked){
       assert.match(autoStatus,fearMessage);

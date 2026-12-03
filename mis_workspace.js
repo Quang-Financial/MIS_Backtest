@@ -78,6 +78,11 @@ async function renderJournal() {
       meta.textContent = new Date(savedAt).toLocaleString('vi-VN') + ' · ' + coin + ' · ' +
         rows.length + ' cấu hình hợp lệ';
       summary.append(title, meta);
+      if (run.provenance.fearRetro) {
+        const source = document.createElement('small');
+        source.textContent = 'Fear & Greed hồi cứu · ' + run.provenance.fearRetro.provider;
+        summary.append(source);
+      }
       drawer.append(summary);
       if (selection?.runId === id) {
         const active = document.createElement('span');
@@ -97,6 +102,11 @@ async function renderJournal() {
         const actions = document.createElement('div');
         actions.className = 'mis-journal-actions';
         drawer.append(info,overview);
+        if (run.provenance.fearRetro) {
+          const evidence = document.createElement('p');
+          evidence.textContent = researchFearLabel(run.provenance.fearRetro);
+          drawer.append(evidence);
+        }
         if (primary) drawer.append(researchKpis(document, primary));
         actions.append(journalButton('Mở kết quả',()=>{
           if(run.v200==='single'){
@@ -391,10 +401,19 @@ function testedConfiguration(host, run, row, saved, panels = {}) {
     try { await copyTestedToDraft(run, row, feedback); }
     catch (error) { feedback.textContent = error.message; }
   });
-  host.replaceChildren(heading, metrics, add('h4', 'Bộ chỉ báo'), predicates,
+  const source = run.provenance.fearRetro ? [add('p',researchFearLabel(run.provenance.fearRetro))] : [];
+  host.replaceChildren(heading, metrics, ...source, add('h4', 'Bộ chỉ báo'), predicates,
     add('h4', 'Hard Filter · CES ≥ ' + flex.threshold), filters,
     add('h4', 'Quy tắc mua / bán'), trades, equityDetail, tradeDetail,
     ...(panels.oos ? [panels.oos] : []), follow, use, feedback);
+}
+
+function researchFearLabel(source) {
+  const {dailyCoverage:{available,expected,from,to}} = source;
+  const retrieved = source.retrievedAt == null ? 'không tải được' : new Date(source.retrievedAt).toISOString();
+  return 'Fear & Greed hồi cứu · ' + source.provider + ' · ' + source.policy + ' · Tải ' + retrieved +
+    ' · ' + available + '/' + expected + ' ngày hợp lệ' + (from ? ' (' + from + ' đến ' + to + ')' : '') +
+    '. ' + source.limitation;
 }
 
 function researchFearIssue(snapshot, signals, bars) {
@@ -405,6 +424,7 @@ function researchFearIssue(snapshot, signals, bars) {
   let weeks = 0;
   let missing = 0;
   let rawDays = 0;
+  let firstMissingDate;
   for (const [time, signal] of signals) {
     if (time < from || time > to) continue;
     const rows = signal.details.filter(row => row.enabled && row.type === 'Fear' && row.frame === '1W');
@@ -413,10 +433,21 @@ function researchFearIssue(snapshot, signals, bars) {
     if (rows.some(row => row.pass == null)) missing++;
     const week = MISV190Data.weekStart(time - 1);
     for (let day = week; day < week + 7 * dayMs; day += dayMs) {
-      if (snapshot.fear.has(MISCES.iso(day))) rawDays++;
+      const date = MISCES.iso(day);
+      if (snapshot.fear.has(date)) rawDays++;
+      else firstMissingDate ??= date;
     }
   }
   if (!missing) return '';
+  if (snapshot.fearRetro) {
+    const range = MISCES.iso(from) + ' đến ' + MISCES.iso(to);
+    if (snapshot.fearRetro.error) return 'Fear & Greed hồi cứu (' + range + '): ' + snapshot.fearRetro.error;
+    const issue = new Map(snapshot.fearRetro.issues).get(firstMissingDate);
+    const reasons = {invalid:'giá trị không hợp lệ',duplicate:'trùng ngày',conflict:'giá trị mâu thuẫn'};
+    return 'Thiếu dữ liệu Fear & Greed hồi cứu (' + range + '): ' + (weeks-missing) + '/' + weeks +
+      ' tuần đủ, ' + rawDays + '/' + weeks*7 + ' ngày hợp lệ. ' + firstMissingDate +
+      ': ' + (reasons[issue] ?? 'thiếu giá trị') + '. Mỗi tuần UTC đã đóng cần đủ 7 ngày hợp lệ.';
+  }
   const coverage = rawDays ? 'Nguồn đã nạp ' + rawDays + '/' + weeks * 7 + ' ngày Fear & Greed; chỉ dữ liệu có bằng chứng đúng thời điểm mới dùng được.'
     : 'Nguồn đã nạp không có ngày Fear & Greed trong các tuần này; hãy kiểm tra kết nối hoặc nguồn snapshot.';
   return 'Thiếu bằng chứng Fear & Greed tuần đúng thời điểm (' + MISCES.iso(from) + ' đến ' +
