@@ -115,8 +115,16 @@
         <section class="overview-card overview-signal" aria-labelledby="signal-title">
           <h2 id="signal-title">Điểm và điều kiện CES</h2>
           <div class="overview-ces-pair">
-            <div class="overview-score" data-missing><span id="overview-confirmed-label">CES_Top 1</span><strong id="overview-score">N/A / 100</strong><p id="overview-gap">Còn thiếu điểm: —</p></div>
-            <div class="overview-score provisional" data-missing><span>CES_Live</span><strong id="overview-live-ces">N/A / 100</strong><p id="overview-live-coverage" role="status">Chờ dữ liệu có thời điểm xác minh.</p></div>
+            <div class="overview-score" data-missing>
+              <span id="overview-confirmed-label">CES_Top 1</span><strong id="overview-score">N/A / 100</strong>
+              <p class="overview-ces-partial" role="status" hidden><b>Thiếu Fear · CES tạm tính</b> <span></span></p>
+              <p id="overview-gap">Còn thiếu điểm: —</p>
+            </div>
+            <div class="overview-score provisional" data-missing>
+              <span>CES_Live</span><strong id="overview-live-ces">N/A / 100</strong>
+              <p class="overview-ces-partial" role="status" hidden><b>Thiếu Fear · CES tạm tính</b> <span></span></p>
+              <p id="overview-live-coverage" role="status">Chờ dữ liệu có thời điểm xác minh.</p>
+            </div>
           </div>
           <div class="overview-readiness">
             <label for="overview-readiness-bar"><strong>Mức độ đáp ứng quan sát</strong>

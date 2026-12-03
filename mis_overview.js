@@ -153,6 +153,7 @@ const MISOverview = (() => {
 
   function renderWeekComparison(confirmed, current) {
     observedLive=current;
+    paintScore('score', confirmed?.signal, Boolean(confirmed && !stalePrice(confirmed.time, confirmed.end)));
     const comparison=at('week-comparison');
     const before=new Map((confirmed?.signal.details ?? []).map((row,i)=>[indicatorIdentity(row,i),row]));
     const live=new Map((current?.details ?? []).map((row,i)=>[indicatorIdentity(row,i),row]));
@@ -261,7 +262,8 @@ const MISOverview = (() => {
       liveExpiry = setTimeout(updateProvisional, Math.max(1,
         Math.min(marketQuote.asOf,liveAsset.asOf,liveBtc.asOf)+300001-now));
     }
-    paintScore('live-ces', signal?.score);
+    // A Live signal exists only after the current candle and quote freshness checks.
+    paintScore('live-ces', signal, true);
     const coverage = 'F&G ' + sentiment.count + '/' + sentiment.expected + ' ngày' +
       ' · Nến ' + (liveAsset ? utc(liveAsset.asOf) : '—') + ' · Giá ' +
       (marketQuote ? utc(marketQuote.asOf) : '—');
@@ -810,16 +812,46 @@ const MISOverview = (() => {
     });
   }
 
-  function paintScore(id, value) {
-    const node = at(id);
-    const available = Number.isFinite(value);
-    node.textContent = (available ? format(value) : 'N/A') + ' / 100';
-    node.parentElement.toggleAttribute('data-missing', !available);
+  function fearPartialScore(signal) {
+    let totalWeight = 0;
+    let knownWeight = 0;
+    let points = 0;
+    let missingFear = false;
+    for (const detail of signal?.details ?? []) {
+      if (!detail.enabled || detail.weight <= 0) continue;
+      totalWeight += detail.weight;
+      if (typeof detail.pass === 'boolean' && Number.isFinite(detail.a) && Number.isFinite(detail.points)) {
+        knownWeight += detail.weight;
+        points += detail.points;
+      } else if (detail.type === 'Fear' && detail.pass == null) {
+        missingFear = true;
+      } else {
+        return null;
+      }
+    }
+    // The engine already computed each contribution on the full denominator.
+    return missingFear && knownWeight > 0 ? { points, coverage: 100 * knownWeight / totalWeight } : null;
   }
+
+  function paintScore(id, signal, allowPartial = false) {
+    const node = at(id);
+    const partial = allowPartial && !Number.isFinite(signal?.score) ? fearPartialScore(signal) : null;
+    const value = partial?.points ?? signal?.score;
+    const available = Number.isFinite(value);
+    const card = node.parentElement;
+    const note = card.querySelector('.overview-ces-partial');
+    node.textContent = (available ? format(value) : 'N/A') + ' / 100';
+    card.toggleAttribute('data-missing', !available);
+    card.toggleAttribute('data-partial', Boolean(partial));
+    note.hidden = !partial;
+    note.lastElementChild.textContent = partial ?
+      'Độ phủ ' + format(partial.coverage) + '% · Fear N/A · Đóng góp 0 điểm' : '';
+  }
+
+  const stalePrice = (time, end) => Date.now() - end > 3 * dayMs || Date.now() - time > 8 * dayMs;
 
   function renderConfirmed(entry, flex) {
     const score = entry?.signal.score;
-    paintScore('score', score);
     at('gap').textContent = 'Còn thiếu điểm: ' +
       (Number.isFinite(score) ? format(Math.max(0, flex.threshold - score)) : '—');
     const signal = entry?.signal;
@@ -847,7 +879,7 @@ const MISOverview = (() => {
     const dd = Number.isFinite(signal.btcDD);
     const ema = Number.isFinite(signal.ema200) && signal.ema200 > 0 && Number.isFinite(signal.close);
     const score = Number.isFinite(signal.score);
-    const stale = Date.now() - end > 3 * dayMs || Date.now() - time > 8 * dayMs;
+    const stale = stalePrice(time, end);
     at('asof').textContent = 'As-of dữ liệu: ' + utc(end + dayMs) + ' · Nến tuần xác nhận: ' + utc(time);
     at('approval').textContent = 'Chiến lược: Chưa có hồ sơ kích hoạt được phê duyệt' +
       (adjusted ? ' · Cấu hình lưu khác khóa nghiên cứu Auto.' : '');
@@ -982,7 +1014,7 @@ const MISOverview = (() => {
     fear.observedRows = observedRows ?? snapshot.fear.observedRows ?? [];
     const signals = CESDynamic.signals(a, b, fear, { flex, threshold: flex.threshold }).signals;
     const entry = [...signals].filter(([time]) => time <= end + dayMs && time <= Date.now()).at(-1);
-    return entry ? { time: entry[0], signal: entry[1] } : null;
+    return entry ? { time: entry[0], signal: entry[1], end } : null;
   }
 
   async function recalculate(snapshot) {

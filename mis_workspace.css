@@ -435,6 +435,10 @@ body:is([data-screen=research],[data-screen=overview]) main { max-width:1320px; 
 .overview-ces-pair .overview-score { background:#e6f3ec; align-content:start; }
 .overview-ces-pair .overview-score[data-missing] { background:#eef2f4; }
 .overview-ces-pair .overview-score[data-missing] strong { color:#475e68; }
+.overview-ces-pair .overview-score[data-partial] { background:#fff3d2; }
+.overview-ces-pair .overview-score[data-partial] strong { color:#873605; }
+.overview-ces-partial { font-size:.8rem; line-height:1.4; }
+.overview-ces-partial :is(b,span) { display:block; }
 .overview-indicator-groups { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
 .overview-indicator-groups:empty, .overview-indicator-heading:has(+ .overview-indicator-groups:empty) { display:none; }
 .mis-root-settings-dialog .fields { gap:10px 8px; }
