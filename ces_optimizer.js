@@ -23,12 +23,14 @@ function render() {
   const params = rows.map((row, i) => {
     const { name, condition } = describeIndicator(row);
     const toggle = `<input type="checkbox" aria-label="Bật ${esc(name)}" data-on="${i}" ${row.enabled ? 'checked' : ''}>`;
+    const note = ['weekly','daily'].includes(row.id) || ['RSI','RSI/SMA','Fear'].includes(row.type)
+      ? `<details><summary aria-label="Giải thích ${esc(name)}">*</summary><small>${esc(condition)}</small></details>` : '';
     const label = `<b>${esc(name)}</b>`;
     const edit = `<button type="button" data-edit="${i}" aria-label="Sửa chỉ báo" title="Sửa chỉ báo">✎</button>`;
     const remove = `<button type="button" data-remove="${i}" aria-label="Xóa chỉ báo" title="Xóa chỉ báo">×</button>`;
     const weight = `<span class="settings-weight" title="Trọng số hiệu lực">${fmtWeight(shares[i])}%</span>`;
     return workspaceStore
-      ? `<div class="settings-row">${toggle}<div class="settings-description">${label}<small>${esc(condition)}</small></div>${weight}<div class="settings-actions">${edit}${remove}</div></div>`
+      ? `<div class="settings-row">${toggle}<div class="settings-description">${label} ${note}<small>${esc(row.points && row.type==='legacy' ? 'Nội suy · ≤ '+row.hardMax : condition)}</small></div>${weight}<div class="settings-actions">${edit}${remove}</div></div>`
       : `<div class="paramrow"><label>${toggle}<span>${label}</span></label>${edit}${remove}</div>`;
   }).join('');
   $('params').innerHTML = params;
@@ -411,12 +413,12 @@ function renderAnalytics(result, signals, flex, from, to, rules) {
 }
 
 function analytics(r,sig,c,f,t,rules){
-const all=[...sig].filter(([d])=>d>=f&&d<=t+day),complete=all.filter(([,v])=>Number.isFinite(v.score)),eligible=complete.filter(([,v])=>v.btcDD<=-c.btcDrawdown&&(!c.belowEMA200||v.close<v.ema200));
+const all=[...sig].filter(([d])=>d>=f&&d<=t+day),complete=all.filter(([,v])=>Number.isFinite(v.score)),eligible=complete.filter(([,v])=>c.strategyVersion===2 ? v.filters.every(filter=>filter.pass===true) : v.btcDD<=-c.btcDrawdown&&(!c.belowEMA200||v.close<v.ema200));
 const val=(v,k)=>({weekly:v.rsiWeekly,daily:v.rsiDaily,fear:v.fear,ema:v.emaCross,base:v.rsiCross})[k];
 const pass=(v,k)=>{const q=c.indicators[k],x=val(v,k);return q.points?(Number.isFinite(x)?(q.hard?x<=q.hardMax:v.parts[k]>0):null):typeof x==='boolean'?x:null};
 const stats=(label,arr,fn)=>{let yes=0,no=0,missing=0;for(const [,v] of arr){const x=fn(v);if(x===true)yes++;else if(x===false)no++;else missing++}return `<tr><td>${esc(label)}</td><td>${yes}</td><td>${no}</td><td>${missing}</td></tr>`};
 let h=`<h3 style="margin-top:16px">Kiểm toán điều kiện</h3><small>${all.length} tuần xác nhận; ${complete.length} đủ dữ liệu; ${eligible.length} đạt bộ lọc chung. Chỉ báo tính trên ${eligible.length} tuần này.</small><div class="scroll"><table><thead><tr><th>Điều kiện</th><th>Đạt</th><th>Không</th><th>Thiếu</th></tr></thead><tbody>`;
-h+=stats('BTC giảm',complete,v=>v.btcDD<=-c.btcDrawdown);h+=c.belowEMA200?stats('Dưới EMA200',complete,v=>v.close<v.ema200):'<tr><td>EMA200</td><td colspan="3">Tắt</td></tr>';
+if(c.strategyVersion!==2) h+=stats('BTC giảm',complete,v=>v.btcDD<=-c.btcDrawdown);h+=c.belowEMA200?stats('Dưới EMA200',complete,v=>v.close<v.ema200):'<tr><td>EMA200</td><td colspan="3">Tắt</td></tr>';
 for(let i=0;i<c.dynamic.length;i++){const q=c.dynamic[i];h+=q.enabled?stats(describeIndicator(q).name+(q.hard?' (bắt buộc)':' (có điểm)'),eligible,v=>v.details[i]?.pass??null):`<tr><td>${esc(describeIndicator(q).name)}</td><td colspan="3">Tắt</td></tr>`}h+=stats('CES ≥ '+c.threshold,eligible,v=>v.score>=c.threshold)+stats('Đủ mọi điều kiện',eligible,v=>v.valid)+'</tbody></table></div><small>Không đạt chỉ báo tính điểm không nhất thiết chặn mua. Các bộ lọc chung tính trên toàn bộ tuần đủ dữ liệu.</small>';
 const audit=h;
 h='<h3 style="margin-top:16px">Lịch sử mua / bán</h3>';if(!r.trades.length)return {audit,trades:h+'<p>Không có giao dịch.</p>'};
@@ -456,7 +458,9 @@ function renderFilters() {
     if (filter.type === 'drawdown') return { name: 'Drawdown BTC · 1W',
       condition: 'Mức giảm BTC ≥ ' + (Number.isFinite(filter.limit) ? filter.limit : '—') + '%' };
     if (filter.type === 'ema') return { name: 'EMA 200 · 1W', condition: 'Giá đóng tuần < EMA 200 tuần' };
-    return describeIndicator(rows.find(row => row.id === filter.indicatorId));
+    const row = rows.find(row => row.id === filter.indicatorId);
+    const description = describeIndicator(row);
+    return row?.type === 'legacy' && row.points ? {...description,condition:'≤ '+row.hardMax} : description;
   }
 
   function editFilter(filter, opener) {

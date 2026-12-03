@@ -154,7 +154,7 @@ function parseResearchFear(rows, retrievedAt) {
 
 async function fetchResearchRetroFear() {
   let retrievedAt = null;
-  const source = { policy:MISV190Data.researchFearPolicy, provider:'Alternative.me' };
+  const source = { policy:MISV190Data.researchFearMin6Policy, provider:'Alternative.me' };
   try {
     const history = await fetchFearHistory(true);
     retrievedAt = history.retrievedAt;
@@ -209,9 +209,20 @@ async function researchSnapshot(coin, assetBars, btcBars, fear, requestedEnd = I
   const data = retro ? { fearRetro:{...retro,issues:retro.issues.filter(([date])=>date<=dayLimit)} }
     : evidence ? { observedRows: evidence.observedRows.filter(row => row.observedAt <= now)
     .sort((a,b) => a.day-b.day || a.observedAt-b.observedAt || a.value-b.value) } : {};
+  if (retro?.policy === MISV190Data.researchFearMin6Policy) {
+    // Keep rejected records distinct from genuinely absent days, including in IndexedDB.
+    for (const [date] of data.fearRetro.issues) sentiment.set(date, null);
+    data.fearRetro.coverage = [...sentiment].sort(([a],[b]) => a.localeCompare(b))
+      .reduce((result,[date,value]) => {
+        const start = MISCES.iso(MISV190Data.weekStart(Date.parse(date)));
+        const entry = result[start] ??= { valid: [], rejected: [] };
+        entry[Number.isInteger(value) ? 'valid' : 'rejected'].push(date);
+        return result;
+      }, {});
+  }
   if (data.observedRows) sentiment.observedRows = data.observedRows;
   const snapshotId = await researchHash({ schema, coin, cutoff: aligned.end,
-    asset: aligned.a, btc: aligned.b, fear: [...sentiment], ...data });
+    asset: aligned.a, btc: aligned.b, fear: retro?.policy === MISV190Data.researchFearMin6Policy ? [...sentiment].sort(([a],[b])=>a.localeCompare(b)) : [...sentiment], ...data });
   return { ...aligned, fear: sentiment, snapshotId, ...(evidence ? { schema, ...data } : {}) };
 }
 
@@ -237,9 +248,21 @@ function researchFearProvenance(snapshot, from, to) {
   const expected = firstCutoff <= lastCutoff ? (lastCutoff - start) / dayMs : 0;
   let available = 0;
   for (let i=0;i<expected;i++) {
-    if (snapshot.fear.has(MISCES.iso(start + i * dayMs))) available++;
+    if (Number.isInteger(snapshot.fear.get(MISCES.iso(start + i * dayMs)))) available++;
+  }
+  const partialWeeks = [];
+  if (source.policy === MISV190Data.researchFearMin6Policy) {
+    for (let cutoff = firstCutoff; cutoff <= lastCutoff; cutoff += 7 * dayMs) {
+      const week = source.coverage[MISCES.iso(cutoff - 7 * dayMs)];
+      if (week?.valid.length === 6 && !week.rejected.length) partialWeeks.push({
+        cutoff: MISCES.iso(cutoff), validDates: week.valid,
+        missingDate: Array.from({length:7}, (_,i)=>MISCES.iso(cutoff - (7-i)*dayMs))
+          .find(date=>!week.valid.includes(date)),
+      });
+    }
   }
   return { policy:source.policy, provider:source.provider, retrievedAt:source.retrievedAt,
+    ...(source.policy === MISV190Data.researchFearMin6Policy ? {partialWeeks, partialWeekCount:partialWeeks.length} : {}),
     dailyCoverage:{ from:expected ? MISCES.iso(start) : null, to:expected ? MISCES.iso(lastCutoff-dayMs) : null, available, expected },
     limitation:'Chuỗi ngày hồi cứu của nhà cung cấp có thể được hiệu chỉnh sau ngày đánh giá.' };
 }
@@ -331,7 +354,7 @@ function pinnedResearchSnapshot(coin, value) {
 async function restorePinnedResearch(coin, requestedEnd) {
   const saved = await pinnedResearchSnapshot(coin);
   if (!saved || saved.end !== requestedEnd) throw Error('Snapshot đã ghim không khớp tài sản và ngày kết thúc');
-  if (saved.schema === 3 && saved.fearRetro?.policy !== MISV190Data.researchFearPolicy) {
+  if (saved.schema === 3 && !MISV190Data.isResearchFearPolicy(saved.fearRetro?.policy)) {
     throw Error('Chính sách Fear & Greed trong snapshot đã ghim không hợp lệ.');
   }
   const evidence = saved.schema === 2 ? {observedRows:saved.observedRows}

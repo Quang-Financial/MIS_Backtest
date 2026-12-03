@@ -103,9 +103,7 @@ async function renderJournal() {
         actions.className = 'mis-journal-actions';
         drawer.append(info,overview);
         if (run.provenance.fearRetro) {
-          const evidence = document.createElement('p');
-          evidence.textContent = researchFearLabel(run.provenance.fearRetro);
-          drawer.append(evidence);
+          drawer.append(researchFearNote(document,run.provenance.fearRetro));
         }
         if (primary) drawer.append(researchKpis(document, primary));
         actions.append(journalButton('Mở kết quả',()=>{
@@ -401,11 +399,29 @@ function testedConfiguration(host, run, row, saved, panels = {}) {
     try { await copyTestedToDraft(run, row, feedback); }
     catch (error) { feedback.textContent = error.message; }
   });
-  const source = run.provenance.fearRetro ? [add('p',researchFearLabel(run.provenance.fearRetro))] : [];
+  const source = run.provenance.fearRetro ? [researchFearNote(doc,run.provenance.fearRetro)] : [];
   host.replaceChildren(heading, metrics, ...source, add('h4', 'Bộ chỉ báo'), predicates,
     add('h4', 'Hard Filter · CES ≥ ' + flex.threshold), filters,
     add('h4', 'Quy tắc mua / bán'), trades, equityDetail, tradeDetail,
     ...(panels.oos ? [panels.oos] : []), follow, use, feedback);
+}
+
+function researchFearNote(doc, source) {
+  const details = doc.createElement('details');
+  const title = doc.createElement('summary');
+  title.textContent = 'Fear hồi cứu · ' + source.dailyCoverage.available + '/' + source.dailyCoverage.expected + ' ngày';
+  details.append(title);
+  markDisclosure(title, 'Nguồn và độ phủ Fear hồi cứu');
+  const body = doc.createElement('p');
+  body.textContent = researchFearLabel(source);
+  details.append(body);
+  for (const week of source.partialWeeks ?? []) {
+    const item = doc.createElement('p');
+    item.textContent = 'Tuần xác nhận ' + week.cutoff + ' · 6/7 · Thiếu ' + week.missingDate +
+      ' · Ngày dùng: ' + week.validDates.join(', ');
+    details.append(item);
+  }
+  return details;
 }
 
 function researchFearLabel(source) {
@@ -413,6 +429,7 @@ function researchFearLabel(source) {
   const retrieved = source.retrievedAt == null ? 'không tải được' : new Date(source.retrievedAt).toISOString();
   return 'Fear & Greed hồi cứu · ' + source.provider + ' · ' + source.policy + ' · Tải ' + retrieved +
     ' · ' + available + '/' + expected + ' ngày hợp lệ' + (from ? ' (' + from + ' đến ' + to + ')' : '') +
+    (source.partialWeekCount ? ' · ' + source.partialWeekCount + ' tuần dùng trung bình 6 ngày, không điền ngày thiếu' : '') +
     '. ' + source.limitation;
 }
 
@@ -430,12 +447,13 @@ function researchFearIssue(snapshot, signals, bars) {
     const rows = signal.details.filter(row => row.enabled && row.type === 'Fear' && row.frame === '1W');
     if (!rows.length) continue;
     weeks++;
-    if (rows.some(row => row.pass == null)) missing++;
+    const failed = rows.some(row => row.pass == null);
+    if (failed) missing++;
     const week = MISV190Data.weekStart(time - 1);
     for (let day = week; day < week + 7 * dayMs; day += dayMs) {
       const date = MISCES.iso(day);
-      if (snapshot.fear.has(date)) rawDays++;
-      else firstMissingDate ??= date;
+      if (Number.isInteger(snapshot.fear.get(date))) rawDays++;
+      else if (failed) firstMissingDate ??= date;
     }
   }
   if (!missing) return '';
@@ -446,7 +464,9 @@ function researchFearIssue(snapshot, signals, bars) {
     const reasons = {invalid:'giá trị không hợp lệ',duplicate:'trùng ngày',conflict:'giá trị mâu thuẫn'};
     return 'Thiếu dữ liệu Fear & Greed hồi cứu (' + range + '): ' + (weeks-missing) + '/' + weeks +
       ' tuần đủ, ' + rawDays + '/' + weeks*7 + ' ngày hợp lệ. ' + firstMissingDate +
-      ': ' + (reasons[issue] ?? 'thiếu giá trị') + '. Mỗi tuần UTC đã đóng cần đủ 7 ngày hợp lệ.';
+      ': ' + (reasons[issue] ?? 'thiếu giá trị') + (snapshot.fearRetro.policy === MISV190Data.researchFearMin6Policy
+        ? '. Tuần UTC đã đóng cần ít nhất 6 ngày; dữ liệu sai, trùng hoặc mâu thuẫn bị từ chối.'
+        : '. Mỗi tuần UTC đã đóng cần đủ 7 ngày hợp lệ.');
   }
   const coverage = rawDays ? 'Nguồn đã nạp ' + rawDays + '/' + weeks * 7 + ' ngày Fear & Greed; chỉ dữ liệu có bằng chứng đúng thời điểm mới dùng được.'
     : 'Nguồn đã nạp không có ngày Fear & Greed trong các tuần này; hãy kiểm tra kết nối hoặc nguồn snapshot.';
@@ -656,19 +676,42 @@ function collapse(doc, title, nodes, anchor = nodes[0]) {
   markDisclosure(heading, title);
   anchor.before(details);
   details.append(...targets);
+  return details;
+}
+
+function mountInlineRules(doc, anchor) {
+  const opener = doc.getElementById('rulesOpen');
+  const panel = doc.getElementById('rulesDialog');
+  if (!opener || !panel || !anchor) return;
+  const details = collapse(doc, 'Mua / Bán', [panel], anchor);
+  details.classList.add('mis-inline-rules');
+  details.addEventListener('toggle', () => {
+    if (details.open && !panel.open) opener.click();
+    else if (!details.open && panel.open) panel.close();
+  });
+  panel.addEventListener('close', () => { if (!panel.open) details.open = false; });
 }
 
 function styleResearchGrid(doc) {
   const style = doc.createElement('style');
   style.textContent = `
     body:has(.mis-research-grid) { max-width:none; margin:0; padding:0; font-size:14px; }
-    .mis-research-grid { display:grid; grid-template-columns:minmax(0,1.12fr) minmax(0,1fr) minmax(0,1fr); gap:10px; align-items:start; }
-    .mis-research-grid > section { min-width:0; margin:0; padding:12px; border:1px solid #c2d2d8; }
+    .mis-research-grid { display:grid; grid-template-columns:minmax(0,1.12fr) minmax(0,1fr) minmax(0,1fr); gap:6px; align-items:start; }
+    .mis-research-grid > section { min-width:0; margin:0; padding:7px; border:1px solid #c2d2d8; }
     .mis-research-grid .scroll { overflow:auto; }
-    .mis-research-grid button { min-height:36px; }
+    .mis-research-grid .mis-research-data { margin:0; padding:0; border:0; }
+    .mis-research-grid .mis-research-data details { margin:0; }
+    .mis-research-grid :is(.mis-inline-rules,.mis-research-data) details>summary { margin:0; }
+    @media(min-width:901px) {
+      .mis-research-grid .mis-research-settings :is(.settings-heading button,.mis-research-actions button,.research-strategy-row input,.research-strategy-row select) { min-height:28px; height:30px; padding:2px 6px; }
+      .mis-research-grid .mis-research-settings :is(#count,.mis-draft-source) { margin:2px 0; padding:3px; }
+      .mis-research-grid .mis-research-settings fieldset { margin:2px 0; }
+      .mis-research-grid .mis-research-actions { margin-top:3px; }
+    }
+    .mis-research-grid button { min-height:30px; }
     .mis-research-grid button:focus-visible { outline:3px solid #176450; outline-offset:2px; }
-    .mis-research-grid h3 { margin:0 0 8px; font-size:16px; }
-    .mis-research-grid h4 { margin:10px 0 5px; }
+    .mis-research-grid h3 { margin:0 0 4px; font-size:16px; }
+    .mis-research-grid h4 { margin:4px 0; }
     .mis-draft-source { margin:4px 0 8px; color:#475e68; }
     .mis-draft-source > * { display:block; }
     .mis-research-results #results :is(th,td) { padding:4px; white-space:nowrap; font-size:12px; }
@@ -677,12 +720,12 @@ function styleResearchGrid(doc) {
     .mis-research-results tr[data-selected] { background:#dff2e7; }
     .mis-research-results:not(:has(#results table)) .mis-auto-results-title { display:none; }
     .mis-research-results :is(#rank-objective-note,#summary) { margin:5px 0; font-size:.78rem; }
-    .mis-research-grid #status { margin:4px 0 8px; padding:7px; background:#e6f3ec; border-radius:6px; font-size:.82rem; }
+    .mis-research-grid #status { margin:3px 0; padding:4px; background:#e6f3ec; border-radius:6px; font-size:.82rem; }
     .mis-research-grid #status:empty { display:none; }
     .mis-research-grid :is(#save,#v200-save) { width:100%; background:#176450; }
     .mis-tested-title { background:#b8e1f3; padding:.55rem; border-radius:.4rem; }
-    .mis-tested-kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; margin:7px 0; text-align:center; }
-    .mis-tested-kpis > div { background:#e4f0f5; border:1px solid #d1e3ea; padding:7px 2px; border-radius:5px; overflow-wrap:anywhere; }
+    .mis-tested-kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:3px; margin:4px 0; text-align:center; }
+    .mis-tested-kpis > div { background:#e4f0f5; border:1px solid #d1e3ea; padding:3px 2px; border-radius:5px; overflow-wrap:anywhere; min-height:36px; }
     .mis-tested-kpis dt { font-size:11px; font-weight:700; }
     .mis-tested-kpis dd { margin:3px 0 0; font-weight:700; }
     .mis-tested-kpis dd[data-sign=positive] { color:#176450; }
@@ -695,6 +738,12 @@ function styleResearchGrid(doc) {
     .mis-tested-rules > div + div { background:#fff4e9; color:#8b3c12; }
     .mis-tested-rules p { margin:4px 0; font-size:.78rem; border-top:1px solid #caddcf; }
     .mis-research-grid button.mis-tested-action { display:block; width:100%; margin:5px 0; color:#14394c; background:white; border:1px solid #c2d2d8; }
+    .mis-research-grid details>summary { min-height:27px; padding:2px 4px; box-sizing:border-box; }
+    .mis-research-grid details>summary .disclosure-mark { font-size:0; }
+    .mis-research-grid details>summary .disclosure-mark::before { content:'▶'; font-size:12px; }
+    .mis-research-grid details[open]>summary .disclosure-mark::before { content:'▼'; }
+    .mis-research-grid .mis-disclosure>summary { justify-content:flex-start; }
+    .mis-research-grid details>summary .disclosure-mark { order:-1; }
     .mis-research-selection summary { overflow-wrap:anywhere; }
     .mis-research-grid :is(.mis-research-selection,.mis-research-settings) ul { padding-left:1.2rem; }
     .mis-research-actions { display:flex; flex-wrap:wrap; margin-top:8px; gap:6px; }
@@ -720,6 +769,7 @@ function styleResearchGrid(doc) {
     .mis-research-grid #params :is(th,td) { padding:.25rem; overflow-wrap:anywhere; }
     @media (max-width:900px) {
       .mis-research-grid { grid-template-columns:minmax(0,1fr); }
+      .mis-research-grid details>summary { min-height:44px; }
       .mis-research-grid input:not([type=checkbox]), .mis-research-grid select,
       .mis-research-grid button:not(#results button) { min-height:44px; }
     }
@@ -744,7 +794,7 @@ function layoutResearchStrategy(doc) {
   const legacy = [...common.children].filter(field => field !== threshold);
   common.before(row);
   row.append(modeLabel, threshold);
-  collapse(doc, 'Điều kiện kế thừa', legacy, common);
+  collapse(doc, 'Điều kiện kế thừa', legacy, common).hidden = true;
   common.remove();
 }
 
@@ -773,11 +823,11 @@ function mountAutoStrategyEditor(doc) {
     layoutResearchStrategy(editor);
     const indicators = editor.getElementById('params')?.closest('section');
     indicators?.classList.add('common-indicators');
-    const rules = editor.getElementById('rulesOpen');
-    if (indicators && rules) {
-      indicators.append(rules);
-      collapse(editor, 'Mua / Bán', [rules]);
-      rules.hidden = false;
+    if (indicators) {
+      const anchor = editor.createElement('span');
+      indicators.append(anchor);
+      mountInlineRules(editor, anchor);
+      anchor.remove();
     }
     const sync = () => {
       const coin = editor.getElementById('coin');
@@ -847,7 +897,9 @@ function refineTool(doc, file) {
     const mode = get('mode').closest('label');
     mode.hidden = true;
     setup.querySelector('.mis-draft-source').after(mode);
-    get('v200-search-scope').querySelector('summary').textContent = 'Phạm vi tối ưu Auto';
+    const scopeHeading = get('v200-search-scope').querySelector('summary');
+    scopeHeading.textContent = 'Phạm vi tối ưu Auto';
+    markDisclosure(scopeHeading, 'Phạm vi tối ưu Auto');
     const advanced = ['count','mdd','mae','goal'].map(id=>get(id).closest('label'));
     get('v200-search-scope').querySelector('summary').after(...advanced);
     const support = ['v200-restore','progress'].map(get);
@@ -885,11 +937,9 @@ function refineTool(doc, file) {
     grid.append(settings, result, detail);
     settings.prepend(doc.createElement('h3'), common);
     settings.append(data);
+    data.classList.add('mis-research-data');
     const position = data.querySelector('details');
-    const rules = get('rulesOpen');
-    settings.append(rules);
-    collapse(doc, 'Mua / Bán', [rules], data);
-    rules.hidden = false;
+    mountInlineRules(doc, data);
     layoutResearchStrategy(doc);
     common.querySelector('h3').hidden = true;
     common.classList.add('common-conditions');

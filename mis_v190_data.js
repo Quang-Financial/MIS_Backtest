@@ -29,16 +29,22 @@
 
   const researchFearPolicy = 'alternative-me-closed-utc-week-v1';
 
-  function researchRetroWeek(daily, asOf) {
-    if (!Number.isFinite(asOf)) return null;
+  const researchFearMin6Policy = 'alternative-me-closed-utc-week-min6-v2';
+  const isResearchFearPolicy = policy => policy === researchFearPolicy || policy === researchFearMin6Policy;
+
+  function researchRetroWeek(daily, asOf, policy = researchFearPolicy) {
+    if (!Number.isFinite(asOf) || !isResearchFearPolicy(policy)) return null;
     const closedAt = weekStart(asOf);
-    let sum = 0;
+    let sum = 0, count = 0;
     for (let time = closedAt - week; time < closedAt; time += day) {
-      const value = daily.get(date(time));
+      const key = date(time);
+      if (!daily.has(key) && policy === researchFearMin6Policy) continue;
+      const value = daily.get(key);
       if (!Number.isInteger(value) || value < 0 || value > 100) return null;
       sum += value;
+      count++;
     }
-    return sum / 7;
+    return count >= 6 ? sum / count : null;
   }
 
   function mfiSeries(bars, frame, period, calculate) {
@@ -93,7 +99,7 @@
     return { state: 'buy', leg: position.filled + 1, pct: next.pct };
   }
 
-  const api = { weekStart, weeklyFear, researchFearPolicy, researchRetroWeek, mfiSeries, withVolume, liveDecision, date };
+  const api = { weekStart, weeklyFear, researchFearPolicy, researchFearMin6Policy, isResearchFearPolicy, researchRetroWeek, mfiSeries, withVolume, liveDecision, date };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MISV190Data = api;
 })(globalThis);
