@@ -48,6 +48,10 @@
     <div class="section-head">
       <div><h1 id="workspace-title"></h1><p id="workspace-description"></p></div>
       <div id="workspace-tools" aria-label="Công cụ của màn hình"></div>
+      <div id="workspace-overview-actions" hidden>
+        <button id="overview-refresh" type="button"><span aria-hidden="true">⟳</span> Cập nhật dữ liệu</button>
+        <p id="overview-refresh-status" role="status"></p>
+      </div>
     </div>
     <div id="workspace-research-frames"></div>
     <details id="workspace-v200-journal" class="mis-disclosure">
@@ -167,8 +171,6 @@
           <div id="overview-single-card" hidden></div>
           <p id="overview-candidate-note" role="status"></p>
           <p><a id="overview-research-link" href="#research" hidden>Mở Research</a></p>
-          <button id="overview-refresh" type="button"><span aria-hidden="true">⟳</span> Cập nhật dữ liệu</button>
-          <p id="overview-refresh-status" role="status"></p>
         </section>
       </div>
       <div class="overview-meta">

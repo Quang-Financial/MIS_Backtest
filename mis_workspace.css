@@ -287,7 +287,6 @@ iframe{min-height:0;vertical-align:top}
 .overview-action #overview-decision[data-state="buy – đề xuất mua"] { background: #d8f4e6; color: #06583f; }
 .overview-ranked button { min-height: 44px; }
 
-body:has(#workspace-nav a[href="#research"][aria-current]) main { max-width: 1505px; }
 .overview-signal > .overview-ces-pair,
 .overview-signal > p,
 .overview-signal > .mis-scroll,
@@ -342,3 +341,70 @@ body:has(#workspace-nav a[href="#research"][aria-current]) main { max-width: 150
   .overview-observation { order:-1; }
   #overview-ranking { max-height:255px; }
 }
+
+
+body:is([data-screen=research],[data-screen=overview]) .header {
+  display:block; background:#102f43; padding:0 max(10px, calc((100vw - 1280px)/2));
+}
+body:is([data-screen=research],[data-screen=overview]) .masthead {
+  display:flex; height:66px; padding:0; justify-content:space-between; gap:10px;
+}
+body:is([data-screen=research],[data-screen=overview]) .header .brand { font-size:clamp(1rem,3vw,1.44rem); }
+body:is([data-screen=research],[data-screen=overview]) .header .version { color:#abd8cb; font-size:.82rem; }
+body:is([data-screen=research],[data-screen=overview]) #workspace-nav { min-width:0; }
+body:is([data-screen=research],[data-screen=overview]) #workspace-nav a {
+  border:0; border-radius:9px 9px 0 0; padding:9px 4px;
+}
+body:is([data-screen=research],[data-screen=overview]) #workspace-nav a[aria-current] {
+  background:#edf3f5; color:#174c40; border:0;
+}
+body[data-screen=research] main { max-width:1320px; }
+body[data-screen=research] #workspace-research-frames iframe { border:0; background:transparent; }
+body:is([data-screen=research],[data-screen=overview]) .section-head { margin-bottom:12px; }
+body:is([data-screen=research],[data-screen=overview]) .section-head h1 { font-size:clamp(1.4rem,4vw,1.6875rem); }
+.overview-action-grid { align-items:start; margin-inline:0; margin-top:0; }
+@media (min-width:1051px) {
+  .overview-action-grid { grid-template-columns:minmax(0,1fr) minmax(0,1.65fr) minmax(0,1fr); }
+}
+#workspace-overview-actions { flex:none; text-align:right; max-width:42%; }
+#workspace-overview-actions button { min-height:36px; }
+#workspace-overview-actions p { margin:2px 0; font-size:.73rem; }
+#overview-readiness-bar { display:block; height:8px; margin:6px 0; }
+.overview-readiness { padding:8px; background:#f2f7f7; border-radius:6px; }
+.overview-indicator-card dl div { text-align:center; }
+#overview-ranking { max-height:none; }
+@media (max-width:900px) {
+  #overview-ranking { max-height:255px; }
+  body[data-screen=overview] .section-head { flex-direction:row; }
+}
+.mis-root-settings-dialog {
+  position:fixed; inset:0; box-sizing:border-box; width:min(calc(100% - 20px),420px);
+  max-height:calc(100dvh - 24px); min-width:0; margin:auto; padding:14px;
+  color:#142d3b; background:white; border:1px solid #c2d2d8; border-radius:12px; overflow:auto;
+}
+.mis-root-settings-dialog::backdrop { background:#152d4570; }
+.mis-root-settings-dialog h3 { margin:0 36px 8px 0; min-height:32px; }
+.mis-root-settings-dialog .settings-close {
+  position:absolute; top:4px; right:4px; background:transparent; width:40px; height:40px;
+  padding:0; font-size:1.25rem;
+}
+.mis-root-settings-dialog .fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px 8px; }
+.mis-root-settings-dialog label { display:grid; gap:4px; font-size:.82rem; }
+.mis-root-settings-dialog :is(input,select,textarea) {
+  display:block; width:100%; min-width:0; min-height:36px; font:inherit; color:inherit;
+  padding:6px; background:white; border:1px solid #91aab1; border-radius:7px;
+}
+.mis-root-settings-dialog input[type=checkbox] { width:auto; }
+.mis-root-settings-dialog textarea { min-height:48px; }
+.mis-root-settings-dialog .actions { display:flex; justify-content:flex-end; gap:6px; }
+.mis-root-settings-dialog [role=alert] { color:#a32832; }
+.mis-root-settings-dialog [role=alert]:empty { display:none; }
+.mis-root-settings-dialog :is(#ind_legacy_help,#v200-filter-preview) {
+  padding:6px; border-radius:5px; background:#edf5f8; font-size:.83rem;
+}
+.mis-root-settings-dialog :is(#indSave,#v200-filter-save) { color:white; background:#176450; }
+
+#workspace-overview .overview-ranked :is(th,td) { padding:3px 4px; white-space:nowrap; font-size:.76rem; }
+#workspace-overview .overview-ranked button { min-height:28px; }
+@media (pointer:coarse) { #workspace-overview .overview-ranked button { min-height:38px; } }
+@media (max-width:360px) { #workspace-overview .overview-ranked :is(th,td) { font-size:.68rem; } }

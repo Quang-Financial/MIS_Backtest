@@ -1,10 +1,13 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
 const {chromium} = require('playwright');
 const binary = require('@sparticuz/chromium');
 const {setup} = require('./v180-browser.cjs');
 const url=process.env.MIS_TEST_ORIGIN || 'http://127.0.0.1:8765';
 async function run(browser,width){
-  const context=await browser.newContext({viewport:{width,height:880},serviceWorkers:'block'});
+  const height = width === 1536 ? 1000 : 844;
+  const context=await browser.newContext({viewport:{width,height},serviceWorkers:'block'});
   try {
     await setup(context);
     let block=true;
@@ -14,8 +17,30 @@ async function run(browser,width){
     page.setDefaultTimeout(13000);
     const errors=[];
     page.on('pageerror',error=>{errors.push(error.message);console.error(error);});
+    const suffix = width === 1536 ? 'PC' : width === 390 ? 'iPhone' : null;
+    const captures = process.env.MIS_REV2_SCREENSHOTS;
+    const screenshot = async name => {
+      if (!captures || !suffix) return;
+      await fs.mkdir(captures,{recursive:true});
+      await page.evaluate(()=>window.scrollTo(0,0));
+      await page.screenshot({path:path.join(captures,name+'_'+suffix+'.png'),fullPage:true,animations:'disabled'});
+    };
+    const noOverflow = async (screen, iframe = null) => {
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,screen+' page width '+width);
+      if (iframe) {
+        assert.equal(await iframe.locator('html').evaluate(el=>el.scrollWidth<=el.ownerDocument.defaultView.innerWidth),
+          true,screen+' panel width '+width);
+      }
+    };
     const nav=screen=>page.locator(`#workspace-nav a[href="#${screen}"]`).click();
-    const tool=name=>page.locator('#workspace-tools').getByRole('button',{name,exact:true}).click();
+    const tool = async name => {
+      const selected = page.locator('iframe[title="' + name + '"]:visible');
+      if (await selected.count()) return;
+      const from = name === 'Auto Research' ? 'Single Test' : 'Auto Research';
+      const label = name === 'Auto Research' ? 'Auto Backtest' : 'Single Test';
+      await page.frameLocator('iframe[title="' + from + '"]')
+        .getByRole('button',{name:label,exact:true}).click();
+    };
     await page.goto(url+'/#overview');
     await page.locator('#overview-refresh-status[data-state="error"]').waitFor();
     await page.evaluate(()=>{
@@ -35,9 +60,9 @@ async function run(browser,width){
     const sources=auto.locator('summary').filter({hasText:'Nguồn cấu hình và dữ liệu'});
     if(await sources.count()&&!(await auto.locator('#split').isVisible()))await sources.click();
     await auto.locator('#split').fill('2022-10-01');
+    await auto.locator('#v200-search-scope > summary').click();
     await auto.locator('#mdd').fill('100');
     await auto.locator('#mae').fill('100');
-    await auto.locator('#v200-search-scope > summary').click();
     await auto.locator('[data-v200-search="threshold"] input[type="checkbox"]').check();
     await auto.locator('[data-v200-search="threshold"]').evaluate(row => {
       const add = [...row.querySelectorAll('button')].find(button=>button.textContent==='Thêm giá trị');
@@ -118,13 +143,67 @@ async function run(browser,width){
     await page.locator('#overview-refresh').click();
     await page.locator('#overview-refresh-status[data-state="success"]').waitFor();
     assert.ok((await page.locator('#overview-week-comparison .overview-indicator-card').first().textContent()).includes('RSI'));
-    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    await page.locator('#overview-indicator-cutoff').filter({hasText:'2026-11-23'}).waitFor();
+    await noOverflow('Overview Single');
+    await screenshot('Overview_Single');
+    await page.locator('#overview-run-source').selectOption('auto');
+    await page.waitForFunction(async id => (await MISV200Journal.read('BTC')).selection?.id===id,initialSelection.id);
+    await noOverflow('Overview Auto');
+    await screenshot('Overview');
+
+    await nav('research');
+    await tool('Auto Research');
+    const autoJournal=auto.locator('#workspace-v200-journal');
+    const journalSummary=autoJournal.locator(':scope > summary');
+    if (await autoJournal.getAttribute('open') === null) await journalSummary.click();
+    await autoJournal.locator('#workspace-v200-filter').selectOption('auto');
+    const archivedAuto=autoJournal.locator('#workspace-v200-runs details').filter({hasText:'Auto Backtest'});
+    if (await archivedAuto.getAttribute('open') === null) await archivedAuto.locator('summary').click();
+    await archivedAuto.getByRole('button',{name:'Mở kết quả'}).click();
+    await auto.locator('#status').filter({hasText:'Đang xem kết quả đã lưu'}).waitFor();
+    await autoJournal.locator('#workspace-v200-filter').selectOption('all');
+    await noOverflow('Journal',auto);
+    await screenshot('Journal');
+    await journalSummary.click();
+
+    const scope = auto.locator('#v200-search-scope');
+    if (await scope.getAttribute('open') !== null) await scope.locator(':scope > summary').click();
+    const advanced=auto.locator('summary').filter({hasText:'Dữ liệu / Chi phí'});
+    if (await advanced.evaluate(el=>el.parentElement.open)) await advanced.click();
+    const choice=auto.locator('#results [data-i="2"]');
+    await choice.click();
+    const beforeCopy = await page.evaluate(async ()=> (await MISV200Journal.read('BTC')).selection);
+    const copyDialog = page.waitForEvent('dialog').then(dialog=>dialog.accept());
+    await Promise.all([copyDialog,auto.getByRole('button',{name:'Dùng cấu hình để nghiên cứu'}).click()]);
+    await auto.locator('.mis-draft-source').filter({hasText:'Top 3 · CES-A'}).waitFor();
+    const copied = await page.evaluate(()=>MISStrategy.draftV2('BTC').provenance);
+    assert.equal(copied.goal,'mdd');
+    assert.equal(copied.rank,3);
+    assert.deepEqual(await page.evaluate(async ()=> (await MISV200Journal.read('BTC')).selection),beforeCopy);
+    await noOverflow('Research',auto);
+    await screenshot('Research');
+
+    const editor=auto.frameLocator('iframe[data-research-editor]');
+    await editor.locator('[data-edit="0"]').click();
+    const modal = page.locator('#indDialog[open]');
+    await modal.waitFor();
+    await noOverflow('Research modal',editor);
+    await screenshot('Research_Modal');
+    await modal.getByRole('button',{name:'Hủy'}).click();
+    await modal.waitFor({state:'detached'});
+    assert.deepEqual(await page.evaluate(()=>MISStrategy.draftV2('BTC').provenance),copied);
+    await editor.locator('[data-edit="0"]').click();
+    await modal.waitFor();
+    await page.mouse.click(4,4);
+    await modal.waitFor({state:'detached'});
+    assert.deepEqual(await page.evaluate(()=>MISStrategy.draftV2('BTC').provenance),copied);
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({width,save:'manual',asset:'BTC',autoRows:25,singleTrades:singleData.results[0].trades.length,offlineOverview:'PASS',deletionProtected:true,persistence:true}));
   }finally{await context.close();}
 }
 (async()=>{
   const browser=await chromium.launch({executablePath:await binary.executablePath(),args:binary.args.filter(arg=>arg!=='--single-process')});
-  try {for(const size of [1536,390])await run(browser,size);}
+  const widths = (process.env.MIS_REV2_WIDTHS || '1536,390,320,414').split(',').map(Number);
+  try {for(const size of widths)await run(browser,size);}
   finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -66,10 +66,9 @@ function renderAuto(){const {results,selected,done,noTrade,rejected,onlyMDD,only
     $('rank-objective-note').textContent = (ranking.missing ? ranking.missing + ' ứng viên thiếu chỉ số. ' : '') +
       'Mục tiêu khi chạy: ' + String(report.searchGoal ?? report.goal ?? '—').toUpperCase() +
       '. Đổi mục tiêu hiển thị xếp lại kết quả đã lưu.';
-    for (const button of $('rank-objectives').querySelectorAll('button')) {
-      button.setAttribute('aria-pressed', String(button.value === ranking.goal));
-      button.onclick = () => { workspace.setViewGoal(report, button.value); renderAuto(); };
-    }
+    const objective = $('rank-objective');
+    objective.value = ranking.goal;
+    objective.onchange = () => { workspace.setViewGoal(report,objective.value); renderAuto(); };
   }if(workspace&&display.length)$('summary').textContent+=' · Hiển thị '+display.length+'/'+workspace.eligibleInSample(report).length+' ứng viên đạt trong mẫu';$('results').innerHTML='<table><thead><tr><th>Top</th><th>CES</th><th>ROI IS</th><th>CAGR IS</th><th>MDD</th><th>MAE</th><th>OOS (tham khảo)</th><th>MFI</th><th>Ghi chú</th></tr></thead><tbody>'+display.map((r,i)=>`<tr><td>${i+1}${r.baseline?' (gốc)':''}</td><td><button type="button" data-i="${i}" aria-label="Xem ứng viên hạng ${i+1}">CES-${mode}${String((r.candidateOrdinal??i)+1).padStart(2,"0")}</button></td><td class="${r.roi>=0?'positive':'negative'}">${fmt(r.roi)}%</td><td>${fmt(r.cagr)}%</td><td class="negative">${fmt(r.mdd)}%</td><td class="negative">${fmt(r.mae)}%</td><td>${!r.outOfSample || !Number.isFinite(r.outOfSample.roi)?'N/A · Thiếu dữ liệu':!r.outOfSample.buyCount?'Không giao dịch':fmt(r.outOfSample.roi)+'%'}</td><td>${workspace?fmt(workspace.normalizedWeights(r.flex.dynamic).reduce((sum,weight,i)=>sum+(r.flex.dynamic[i].type==='MFI'?weight:0),0))+'%':'—'}</td><td>${workspace&&!report.provenance.indicatorSchema?'Lịch sử':'—'}</td></tr>`).join('')+'</tbody></table>';if(workspace&&!display.length)$('results').textContent='Không có ứng viên hợp lệ.';
   if (workspace && display.length) {
     const table = $('results').querySelector('table');
@@ -97,17 +96,14 @@ function renderAuto(){const {results,selected,done,noTrade,rejected,onlyMDD,only
     });
   }
 
-  resultsPanel.querySelectorAll('[data-i]').forEach(button => {
-    const index = Number(button.dataset.i);
-    const row = display[index];
-    button.onclick = () => {
-      const panel = document.createElement(workspace ? 'div' : 'details');
+  function showCandidate(row,index,button) {
+    const panel = document.createElement(workspace ? 'div' : 'details');
       if (!workspace) panel.open = true;
       const title = document.createElement('summary');
-      title.textContent = 'Cấu hình #' + (index + 1) + ' · ' + coin + ' CES-' + mode;
+      title.textContent = (index < 0 ? 'Cấu hình đã chọn · Ngoài Top 20' : 'Cấu hình #' + (index + 1)) + ' · ' + coin + ' CES-' + mode;
       if (workspace) selectedResearchCandidate = workspace.candidateId(report,row);
       for (const sibling of resultsPanel.querySelectorAll('[data-selected]')) sibling.removeAttribute('data-selected');
-      button.closest('tr').setAttribute('data-selected', '');
+      button?.closest('tr').setAttribute('data-selected', '');
       if (workspace) {
         window.parent.MISV200.renderTested(panel, report, row, report === savedVisualRun);
         const oos = document.createElement('details');
@@ -147,7 +143,11 @@ function renderAuto(){const {results,selected,done,noTrade,rejected,onlyMDD,only
       if (workspace && selectedResearchCandidate === workspace.candidateId(report,row)) {
         panel.querySelector('summary')?.setAttribute('tabindex','0');
       } else title.focus();
-    };
+  }
+
+  resultsPanel.querySelectorAll('[data-i]').forEach(button => {
+    const index = Number(button.dataset.i);
+    button.onclick = () => showCandidate(display[index],index,button);
   });
 if (workspace && !selectedResearchCandidate && display.length) selectedResearchCandidate = workspace.candidateId(report,display[0]);
 if (workspace && selectedResearchCandidate) {
@@ -155,7 +155,7 @@ if (workspace && selectedResearchCandidate) {
   if (index >= 0) resultsPanel.querySelector('[data-i="' + index + '"]')?.click();
   else {
     const previous = workspace.eligibleInSample(report).find(row => workspace.candidateId(report,row) === selectedResearchCandidate);
-    if (previous) details.textContent = 'Cấu hình đã chọn nằm ngoài Top 20 theo mục tiêu này.';
+    if (previous) showCandidate(previous,-1,null);
   }
 }
 document.querySelectorAll('[data-export]').forEach(x=>x.disabled=false);$('exportSize').textContent='Chọn loại báo cáo để xem dung lượng trước khi tải.';$('progress').value=report.partial?100*done/n:100;status(report.partial?'Đã dừng · kết quả một phần':'Hoàn tất nghiên cứu')}
@@ -222,6 +222,7 @@ if (workspace) {
   window.addEventListener('workspace-visible', refreshDraft);
 }
 const restoreAuto = document.createElement('button');
+restoreAuto.id = 'v200-restore';
 restoreAuto.textContent = 'Khôi phục báo cáo gần nhất';
 restoreAuto.onclick = async () => {
   if (busy) return;

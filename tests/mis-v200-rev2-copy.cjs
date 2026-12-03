@@ -90,6 +90,33 @@ async function verify(browser, width) {
     await journal.locator('#workspace-v200-runs summary').filter({hasText:'Single Test'}).click();
     assert.equal(await journal.getByRole('button',{name:'Xóa lượt'}).isDisabled(),true);
     assert.equal(await page.evaluate(async () => (await MISV200Journal.read('BTC')).runs.length),2);
+
+    const currentDraft = await page.evaluate(() => MISStrategy.draftV2('BTC'));
+    await single.locator('#addIndicator').click();
+    const editor = page.locator('#indDialog[open]');
+    const type = editor.locator('#ind_type');
+    for (const [kind, fields] of [
+      ['RSI',['p','tf','limit']],['MFI',['p','tf','limit']],['Fear',['limit']],
+      ['ADX',['p','tf','limit']],['EMA',['p','q','window']],['SMA',['p','q','window']],
+      ['RSI/SMA',['p','q','window']],['MACD',['p','q','s','window']],['BB',['p','q','band','window']],
+    ]) {
+      await type.selectOption(kind);
+      for (const field of fields) assert.equal(await editor.locator('#ind_'+field).isVisible(),true,kind+' '+field);
+      if (kind === 'Fear') assert.equal(await editor.locator('#ind_tf').isVisible(),false);
+    }
+    await editor.getByRole('button',{name:'Hủy'}).click();
+    assert.deepEqual(await page.evaluate(() => MISStrategy.draftV2('BTC')),currentDraft);
+    await page.evaluate(() => {
+      const draft = MISStrategy.draftV2('BTC');
+      const legacy = CESDynamic.legacy(MISStrategy.read('BTC').flex).find(row=>row.id==='weekly');
+      draft.flex.dynamic = [{...legacy,enabled:true,hard:false}];
+      MISStrategy.saveV2('BTC',draft);
+      MISV200.notifyDraft({coin:'BTC'});
+    });
+    await single.locator('[data-edit="0"]').click();
+    await editor.locator('#ind_legacy_help').filter({hasText:'Nội suy'}).waitFor();
+    assert.equal(await editor.locator('#ind_type').isVisible(),false);
+    await editor.getByRole('button',{name:'Hủy'}).click();
     assert.deepEqual(errors, []);
     console.log('A01 confirmed/cancel, immutable journal, draft provenance and reload:',width);
   } finally {

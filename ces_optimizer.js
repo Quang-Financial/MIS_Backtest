@@ -1,5 +1,7 @@
 'use strict';
-const $=id=>document.getElementById(id),day=86400000,status=s=>$('status').textContent=s,clone=x=>JSON.parse(JSON.stringify(x));
+let projectedEditor;
+const $=id=>document.getElementById(id) ?? (projectedEditor?.id === id ? projectedEditor :
+  projectedEditor?.querySelector('#' + id)),day=86400000,status=s=>$('status').textContent=s,clone=x=>JSON.parse(JSON.stringify(x));
 const base=CES13.load(), names={weekly:'RSI14 tuần',daily:'RSI14 ngày',ema:'EMA20/50 tuần',fear:'Fear & Greed',base:'RSI14/SMA14 tuần'},keys=Object.keys(names), legacyJournalKey='mis-ces-lab-journal-v1',journalKey=researchStorageKey(legacyJournalKey);
 const riskClass=v=>Math.abs(v)>40?'risk-dark':Math.abs(v)>=20?'risk-bright':Math.abs(v)>=10?'risk-orange':'negative';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -111,50 +113,34 @@ function openCompactEditor(dialog, opener, restoreSelector) {
     dialog.showModal();
     return;
   }
-  const lifecycle = new AbortController();
-  const options = { signal: lifecycle.signal };
+  // Keep the actual controls and validation handlers when using the workspace's top layer.
+  const placeholder = document.createComment('Research settings dialog');
+  dialog.before(placeholder);
+  projectedEditor = dialog;
+  dialog.classList.add('mis-root-settings-dialog');
+  dialog.setAttribute('aria-labelledby',dialog.querySelector('h3').id || dialog.id + '-title');
+  dialog.querySelector('h3').id = dialog.getAttribute('aria-labelledby');
+  window.top.document.body.append(dialog);
+  const controller = new AbortController();
+  const options = {signal:controller.signal};
   const outside = event => {
     const bounds = dialog.getBoundingClientRect();
     return event.target === dialog && (event.clientX < bounds.left || event.clientX >= bounds.right ||
       event.clientY < bounds.top || event.clientY >= bounds.bottom);
   };
   let startedOutside = false;
-  dialog.addEventListener('pointerdown', event => { startedOutside = outside(event); }, options);
-  dialog.addEventListener('click', event => {
+  dialog.addEventListener('pointerdown',event=>{startedOutside=outside(event);},options);
+  dialog.addEventListener('click',event=>{
     if (startedOutside && outside(event)) dialog.close();
-    startedOutside = false;
-  }, options);
-  const fit = () => {
-    let frameWindow = window;
-    let offset = 0;
-    let height = document.documentElement.clientHeight;
-    let from = 0;
-    let through = height;
-    while (frameWindow.frameElement) {
-      const frame = frameWindow.frameElement.getBoundingClientRect();
-      offset += frame.top;
-      frameWindow = frameWindow.parent;
-      const view = frameWindow.visualViewport;
-      from = Math.max(from, (view?.offsetTop ?? 0) - offset);
-      through = Math.min(through, (view?.offsetTop ?? 0) + (view?.height ?? frameWindow.innerHeight) - offset);
-    }
-    if (through <= from) return;
-    dialog.style.setProperty('--compact-center', (from + through) / 2 + 'px');
-    dialog.style.setProperty('--compact-height', Math.max(80, through - from - 22) + 'px');
-  };
-  for (let parent = window; ; parent = parent.parent) {
-    parent.addEventListener('scroll', fit, { ...options, passive: true });
-    parent.addEventListener('resize', fit, options);
-    parent.visualViewport?.addEventListener('resize', fit, options);
-    parent.visualViewport?.addEventListener('scroll', fit, options);
-    if (parent !== window) parent.document.addEventListener('click', () => dialog.close(), options);
-    if (!parent.frameElement) break;
-  }
-  dialog.addEventListener('close', () => {
-    lifecycle.abort();
-    (opener?.isConnected ? opener : document.querySelector(restoreSelector))?.focus({ preventScroll: true });
-  }, { once: true });
-  fit();
+    startedOutside=false;
+  },options);
+  dialog.addEventListener('close',()=>{
+    controller.abort();
+    dialog.classList.remove('mis-root-settings-dialog');
+    placeholder.replaceWith(dialog);
+    projectedEditor = undefined;
+    (opener?.isConnected ? opener : document.querySelector(restoreSelector))?.focus({preventScroll:true});
+  },{once:true});
   dialog.showModal();
 }
 

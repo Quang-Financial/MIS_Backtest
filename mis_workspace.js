@@ -272,13 +272,18 @@ function testedConfiguration(host, run, row, saved) {
   }
   if (!filters.children.length) filters.append(add('li', 'Không có bộ lọc bổ sung'));
   const { rules, trailingAllocation } = MISStrategy.rulesFor(run.mode, row.rules);
-  const trades = add('ul', '');
-  rules.buy.forEach((leg, i) => trades.append(add('li',
-    'Buy ' + (i + 1) + ' · ' + percent(leg.pct) + ' vốn · giảm ' + percent(leg.drop))));
-  rules.sell.forEach((leg, i) => trades.append(add('li',
-    'TP ' + (i + 1) + ' · ' + percent(leg.pct) + ' coin · tăng ' + percent(leg.gain))));
-  trades.append(add('li', 'Trailing ' + percent(rules.trail) + ' · ' + percent(trailingAllocation) + ' coin'));
+  const trades = add('div', '');
+  trades.className = 'mis-tested-rules';
+  const buy = add('div', '');
+  buy.append(add('strong','MUA · 100%'),...rules.buy.map((leg,i)=>add('p',
+    'Buy ' + (i+1) + ' · ' + percent(leg.pct) + ' vốn · giảm ' + percent(leg.drop))));
+  const sell = add('div', '');
+  sell.append(add('strong','BÁN · 100%'),...rules.sell.map((leg,i)=>add('p',
+    'TP ' + (i+1) + ' · ' + percent(leg.pct) + ' coin · tăng ' + percent(leg.gain))),
+    add('p','Trailing ' + percent(rules.trail) + ' · ' + percent(trailingAllocation) + ' coin'));
+  trades.append(buy,sell);
   const follow = add('button', 'Chọn cho Tổng quan');
+  follow.className = 'mis-tested-action';
   follow.type = 'button';
   follow.disabled = !saved;
   const feedback = add('p', saved ? '' : 'Lưu kết quả để chọn cho Tổng quan.');
@@ -292,6 +297,7 @@ function testedConfiguration(host, run, row, saved) {
     }
   });
   const use = add('button', 'Dùng cấu hình để nghiên cứu');
+  use.className = 'mis-tested-action';
   use.type = 'button';
   use.disabled = !saved;
   use.addEventListener('click', async () => {
@@ -506,23 +512,56 @@ function collapse(doc, title, nodes, anchor = nodes[0]) {
 }
 
 function styleResearchGrid(doc) {
-    const style = doc.createElement('style');
-    style.textContent = 'body:has(.mis-research-grid){max-width:none;margin:8px}.mis-research-results th,.mis-research-results td{padding:6px}.mis-research-results td button{color:#07563f;background:transparent;padding-inline:4px}.mis-research-selection dd{margin:0 0 4px;font-weight:700}.mis-research-selection summary{overflow-wrap:anywhere}.mis-research-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.45fr) minmax(0,1fr);gap:10px;align-items:start}.mis-research-grid>section{min-width:0;margin:0}.mis-research-grid .scroll{overflow:auto}.mis-research-grid button[aria-pressed=true]{background:#06583f;color:#fff}.mis-research-grid button{min-height:44px}.mis-research-grid #rank-objectives button{background:white;color:#142d3b;border:1px solid #c2d2d8}.mis-research-grid #rank-objectives button[aria-pressed=true]{background:#06583f;color:white}.mis-research-grid tbody tr[data-selected]{background:#d8f4e6}.mis-research-grid button:focus-visible{outline:3px solid #176450;outline-offset:2px}@media(max-width:1050px){.mis-research-grid{grid-template-columns:minmax(0,1fr)}}';
-    doc.head.append(style);
-  const review = doc.createElement('style');
-  review.textContent = '.mis-tested-title{background:#d8eaf7;padding:.55rem;border-radius:.4rem}' +
-    '.mis-tested-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}' +
-    '.mis-tested-kpis>div{background:#eef5f8;text-align:center;border-radius:4px;padding:4px;overflow-wrap:anywhere}' +
-    '.mis-tested-kpis dd{margin:0}.mis-research-actions{display:flex;flex-wrap:wrap;gap:6px}' +
-    '.mis-research-grid :is(.mis-research-selection,.mis-research-settings) ul{padding-left:1.2rem}' +
-    '.mis-research-grid #workspace-v200-journal{display:block;margin-top:.8rem;border:1px solid #c2d2d8;border-radius:7px;padding:4px 8px}' +
-    '#workspace-v200-journal label{display:grid;gap:4px}#workspace-v200-journal #workspace-v200-runs details{border:1px solid #d5e7ee;border-radius:6px;margin-top:6px;padding:4px;overflow-wrap:anywhere}' +
-    '#workspace-v200-journal #workspace-v200-runs p{font-size:.8rem;margin:5px 0}#workspace-v200-journal #workspace-v200-runs button{margin:3px 4px 3px 0}' +
-    '[data-v200-search]:not(:has(input:checked)) .mis-scope-values{display:none}.mis-scope-values>div{display:flex;gap:4px;align-items:center;margin:4px 0}.mis-scope-values input{min-width:0}.mis-research-settings fieldset{min-width:0;border:1px solid #d4e0e7;border-radius:6px;margin:.45rem 0;padding:.45rem}.mis-research-settings input[type=checkbox]{width:auto;margin-right:.4rem}' +
-    '.mis-research-grid #params table{min-width:0;width:100%;font-size:.85rem}' +
-    '.mis-research-grid #params :is(th,td){padding:.25rem;overflow-wrap:anywhere}' +
-    '@media(max-width:380px){.mis-tested-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}';
-  doc.head.append(review);
+  const style = doc.createElement('style');
+  style.textContent = `
+    body:has(.mis-research-grid) { max-width:none; margin:0; font-size:14px; }
+    .mis-research-grid { display:grid; grid-template-columns:minmax(0,1.12fr) minmax(0,1fr) minmax(0,1fr); gap:10px; align-items:start; }
+    .mis-research-grid > section { min-width:0; margin:0; padding:12px; }
+    .mis-research-grid .scroll { overflow:auto; }
+    .mis-research-grid button { min-height:36px; }
+    .mis-research-grid button:focus-visible { outline:3px solid #176450; outline-offset:2px; }
+    .mis-research-grid h3 { margin:0 0 8px; font-size:16px; }
+    .mis-research-grid h4 { margin:10px 0 5px; }
+    .mis-draft-source { margin:4px 0 8px; color:#475e68; }
+    .mis-draft-source > * { display:block; }
+    .mis-research-results #results :is(th,td) { padding:4px; white-space:nowrap; font-size:12px; }
+    .mis-research-results #results td button { min-height:22px; padding:2px 0; color:#07563f; background:transparent; }
+    .mis-research-results tr[data-selected] { background:#dff2e7; }
+    .mis-research-results :is(#rank-objective-note,#summary) { margin:5px 0; font-size:.78rem; }
+    .mis-research-grid #status { margin:4px 0 8px; padding:7px; background:#e6f3ec; border-radius:6px; font-size:.82rem; }
+    .mis-research-grid #status:empty { display:none; }
+    .mis-research-grid :is(#save,#v200-save) { width:100%; background:#176450; }
+    .mis-tested-title { background:#b8e1f3; padding:.55rem; border-radius:.4rem; }
+    .mis-tested-kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; text-align:center; }
+    .mis-tested-kpis > div { background:#e4f0f5; padding:5px; border-radius:4px; overflow-wrap:anywhere; }
+    .mis-tested-kpis dd { margin:3px 0 0; font-weight:700; }
+    .mis-tested-rules { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin:8px 0; }
+    .mis-tested-rules > div { padding:6px; border-radius:6px; background:#e2f6e6; color:#165d43; overflow-wrap:anywhere; }
+    .mis-tested-rules > div + div { background:#fff4e9; color:#8b3c12; }
+    .mis-tested-rules p { margin:4px 0; font-size:.78rem; border-top:1px solid #caddcf; }
+    .mis-research-grid button.mis-tested-action { display:block; width:100%; margin:5px 0; color:#14394c; background:white; border:1px solid #c2d2d8; }
+    .mis-research-selection summary { overflow-wrap:anywhere; }
+    .mis-research-grid :is(.mis-research-selection,.mis-research-settings) ul { padding-left:1.2rem; }
+    .mis-research-actions { display:flex; flex-wrap:wrap; margin-top:8px; gap:6px; }
+    .mis-research-actions button { flex:1; }
+    .mis-research-actions :is(#run,.mis-auto-entry) { background:#176450; }
+    .mis-research-actions #stop:disabled { display:none; }
+    #workspace-v200-journal { display:block; margin-top:.8rem; border:1px solid #c2d2d8; border-radius:7px; padding:4px 8px; }
+    #workspace-v200-journal label { display:grid; gap:4px; }
+    #workspace-v200-runs details { border:1px solid #d5e7ee; border-radius:6px; margin-top:6px; padding:4px; overflow-wrap:anywhere; }
+    #workspace-v200-runs p { font-size:.8rem; margin:5px 0; }
+    #workspace-v200-runs button { margin:3px 4px 3px 0; }
+    [data-v200-search]:not(:has(input:checked)) .mis-scope-values { display:none; }
+    .mis-scope-values > div { display:flex; gap:4px; align-items:center; margin:4px 0; }
+    .mis-scope-values input { min-width:0; }
+    .mis-research-settings fieldset { min-width:0; border:1px solid #d4e0e7; border-radius:6px; margin:.45rem 0; padding:.45rem; }
+    .mis-research-settings input[type=checkbox] { width:auto; margin-right:.4rem; }
+    .mis-research-grid #params table { min-width:0; width:100%; font-size:.85rem; }
+    .mis-research-grid #params :is(th,td) { padding:.25rem; overflow-wrap:anywhere; }
+    @media (max-width:1050px) { .mis-research-grid { grid-template-columns:minmax(0,1fr); } }
+    @media (max-width:360px) { .mis-tested-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+  `;
+  doc.head.append(style);
 }
 
 function mountAutoStrategyEditor(doc, setup) {
@@ -543,7 +582,12 @@ function mountAutoStrategyEditor(doc, setup) {
       '#params table{width:100%;min-width:0!important;font-size:.82rem}#params :is(td,th){padding:3px!important}' +
       '.common{grid-template-columns:1fr!important}dialog{max-width:95%;max-height:80vh;overflow:auto}';
     editor.head.append(style);
-    editor.getElementById('threshold')?.closest('section').classList.add('common-conditions');
+    const threshold = editor.getElementById('threshold');
+    const conditions = threshold.closest('section');
+    conditions.classList.add('common-conditions');
+    conditions.querySelector('h3').hidden = true;
+    const legacyFields = ['drawdown','emaGate'].map(id=>editor.getElementById(id).closest('label'));
+    collapse(editor,'Điều kiện kế thừa',legacyFields);
     const indicators = editor.getElementById('params')?.closest('section');
     indicators?.classList.add('common-indicators');
     const rules = editor.getElementById('rulesOpen');
@@ -574,7 +618,7 @@ function mountAutoStrategyEditor(doc, setup) {
   }, { once: true });
   frame.style.cssText = 'width:100%;display:block;border:0';
   frame.src = 'ces_optimizer.html';
-  setup.querySelector('.mis-draft-source').after(frame);
+  doc.getElementById('mode').closest('label').after(frame);
 }
 
 function refineTool(doc, file) {
@@ -602,17 +646,37 @@ function refineTool(doc, file) {
     const indicators = doc.querySelector('[data-type]')?.closest('.grid');
     collapse(doc, 'Dữ liệu / Chi phí', [...thresholdFields, get('importStatus')], get('run'));
     if (indicators) indicators.closest('details').hidden = true;
-    result.querySelector('h3').textContent = 'Top 20 qua bộ lọc rủi ro';
+    result.querySelector('h3').textContent = 'Kết quả nghiên cứu';
     result.querySelector('small').textContent = 'Xếp hạng theo mục tiêu trong mẫu. Kết quả ngoài mẫu chỉ dùng để tham khảo.';
     doc.querySelector('h2').hidden = true;
     mountDraftSource(setup, doc);
-    get('run').textContent = 'Chạy Auto Research';
+    setup.querySelector(':scope > p:not(.mis-draft-source)').hidden = true;
+    setup.querySelector(':scope > small').textContent = 'Bản nháp dùng chung cho Single Test và Auto Backtest.';
+    get('run').textContent = 'Auto Backtest';
+    const actionRow = doc.createElement('div');
+    actionRow.className = 'mis-research-actions';
+    get('run').before(actionRow);
+    const single = get('v200-edit-settings');
+    single.textContent = 'Single Test';
+    actionRow.append(single,get('run'),get('stop'));
+    const mode = get('mode').closest('label');
+    for (const option of get('mode').options) {
+      const value = option.value;
+      option.value = value;
+      option.textContent = 'CES-' + value;
+    }
+    setup.querySelector('.mis-draft-source').after(mode);
+    const advanced = ['count','mdd','mae','goal'].map(id=>get(id).closest('label'));
+    get('v200-search-scope').querySelector('summary').after(...advanced);
+    const support = ['v200-restore','progress'].map(get);
+    collapse(doc,'Báo cáo và tiến độ',support);
     result.prepend(get('status'));
     const aiReport = [...doc.querySelectorAll('body > section')]
       .find(section => section.querySelector('h3')?.textContent.includes('GitHub Sync'));
     if (aiReport) collapse(doc, 'Xuất báo cáo và đồng bộ GitHub', [aiReport]);
     get('results').after(get('v200-save'));
-    get('v200-edit-settings').textContent = 'Mở Single Test';
+    const exports = result.querySelector('[data-export]').parentElement;
+    collapse(doc,'Xuất kết quả',[exports,get('exportSize')],exports);
     mountAutoStrategyEditor(doc, setup);
   }
   if (file === 'ces_optimizer.html') {
@@ -643,7 +707,8 @@ function refineTool(doc, file) {
     actions.className = 'mis-research-actions';
     const auto = doc.createElement('button');
     auto.type = 'button';
-    auto.textContent = 'Auto Research';
+    auto.className = 'mis-auto-entry';
+    auto.textContent = 'Auto Backtest';
     auto.addEventListener('click', () => openScreen('research', 'ces_auto.html'));
     settings.append(actions);
     actions.append(run, auto);
@@ -827,6 +892,9 @@ function render(requested) {
   if (!overview.hidden) MISOverview.select(asset.value);
   MISOverview.setActive(!overview.hidden);
   const researching = activeScreen === 'research';
+  document.body.dataset.screen = activeScreen;
+  document.getElementById('workspace-overview-actions').hidden = overview.hidden;
+  journalPanel.hidden = !researching;
   configurationPanel.hidden = !researching;
   evidencePanel.hidden = !researching;
   library.hidden = !researching;
@@ -834,6 +902,7 @@ function render(requested) {
   data.hidden = activeScreen !== 'data';
   document.querySelector('#data-asset').textContent = asset.value;
   if (!library.hidden) renderLibrary();
+  tools.hidden = researching;
   tools.replaceChildren(...(activeScreen === 'research' ? available : []).map(route => {
     const button = document.createElement('button');
     button.type = 'button';

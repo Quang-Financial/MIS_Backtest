@@ -7,6 +7,12 @@ const binary = require('@sparticuz/chromium');
 const {setup} = require('./v180-browser.cjs');
 const [baseline,candidate]=process.argv.slice(2).map(value=>path.resolve(value));
 const url='http://127.0.0.1:8765';
+const cacheName = async dir => {
+  const script = await fs.readFile(path.join(dir,'sw.js'),'utf8');
+  const name = script.match(/const CACHE=['"]([^'"]+)['"]/)?.[1];
+  assert.ok(name,'Service worker cache name is present');
+  return name;
+};
 const mime={'.js':'text/javascript','.html':'text/html','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.svg':'image/svg+xml'};
 let root=baseline;
 const server=createServer(async(req,res)=>{
@@ -25,7 +31,7 @@ async function exercise(page,dir,tag,previous){
   await page.waitForFunction(async()=>Boolean((await navigator.serviceWorker.getRegistration())?.active));
   await page.evaluate(async()=>{await (await navigator.serviceWorker.getRegistration()).update();});
   const v2=dir===candidate;
-  const cache=v2?'mis-shell-workspace-v200-staging':'mis-shell-workspace-v191-release';
+  const cache=await cacheName(dir);
   await page.waitForFunction(async cache=>{
     const reg=await navigator.serviceWorker.getRegistration();
     return Boolean(reg?.waiting)||(await caches.keys()).includes(cache)&&reg.active===navigator.serviceWorker.controller;
