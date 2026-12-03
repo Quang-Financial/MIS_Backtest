@@ -173,7 +173,6 @@ iframe{min-height:0;vertical-align:top}
 .overview-ranked button{min-height:44px;padding:3px 5px;color:#145995;background:transparent;border:0;text-align:left}
 .overview-observation #overview-refresh{margin-top:8px;min-height:44px}
 @media(max-width:1050px){.overview-action-grid{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:410px){.overview-rules{grid-template-columns:minmax(0,1fr)}}
 #workspace-overview .overview-rules table,#workspace-overview .overview-ranked{min-width:0;table-layout:fixed}
 .overview-rules th:first-child,.overview-rules th:nth-child(2){width:22%}
 .overview-ranked th:first-child{width:44%}
@@ -244,9 +243,13 @@ iframe{min-height:0;vertical-align:top}
 #overview-refresh span{margin-right:6px;font-size:1.2em}
 #overview-candidate-note:empty{display:none}
 @media(max-width:1050px){.overview-action-grid{grid-template-columns:minmax(0,1fr)}.overview-ranked button{min-height:36px}}
-@media(max-width:410px){.overview-signal{grid-template-columns:minmax(0,1fr)}.overview-rules{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:410px){.overview-signal{grid-template-columns:minmax(0,1fr)}}
 #workspace-overview .overview-ranked :is(th,td){padding:4px 6px}
 #workspace-overview .overview-rules :is(th,td){padding:5px 8px}
+@media(max-width:414px){
+  .overview-rules{gap:6px}
+  #workspace-overview .overview-rules :is(caption,th,td){padding-inline:4px}
+}
 .overview-action-grid>.overview-card{padding-top:12px}
 .overview-ranked #overview-archived tr{border-top:2px solid #8bc3a4}
 @media(min-width:1320px){
@@ -442,6 +445,11 @@ body:is([data-screen=research],[data-screen=overview]) main { max-width:1320px; 
 .mis-root-settings-dialog label[hidden] { display:none; }
 .mis-root-settings-dialog > small { display:block; margin:8px 0; color:#475e68; }
 .mis-root-settings-dialog .actions button { min-height:44px; }
+.mis-root-settings-dialog.trade-detail .scroll { overflow:auto; }
+.mis-root-settings-dialog.trade-detail table { width:100%; border-collapse:collapse; font-size:.85rem; }
+.mis-root-settings-dialog.trade-detail td { padding:5px; border-bottom:1px solid #d4e0e7; overflow-wrap:anywhere; }
+.mis-root-settings-dialog.trade-detail form { margin-top:10px; }
+.mis-root-settings-dialog.trade-detail form button { min-height:44px; }
 @media (min-width:901px) {
   .overview-action-grid { grid-template-columns:minmax(0,1fr) minmax(0,1.65fr) minmax(0,1fr); }
 }

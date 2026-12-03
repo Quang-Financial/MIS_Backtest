@@ -277,15 +277,6 @@ if (workspaceStore) {
         $('results').append(row);
       }
       showTested(run, true);
-      if(result.equity?.length)renderEquity(result.equity);
-      if(result.trades?.length){
-        const trades=document.createElement('details'), title=document.createElement('summary'), content=document.createElement('pre');
-        title.textContent='Giao dịch đã lưu';
-        content.textContent=JSON.stringify(result.trades,null,2);
-        trades.append(title,content);
-        trades.dataset.testedEvidence = '';
-        ($('single-tested') ?? $('results')).append(trades);
-      }
       status('Đang xem kết quả đã lưu.');
     },
     rules(mode) {
@@ -351,7 +342,9 @@ function showTested(run, saved) {
   const host = $('single-tested');
   if (host) {
     const evidence = [...host.querySelectorAll(':scope > [data-tested-evidence]')];
-    window.parent.MISV200.renderTested(host, run, run.results[0], saved);
+    const equity = host.querySelector(':scope > [data-tested-detail="equity"]');
+    const trades = host.querySelector(':scope > [data-tested-detail="trades"]');
+    window.parent.MISV200.renderTested(host, run, run.results[0], saved, {equity, trades});
     host.append(...evidence);
   }
 }
@@ -385,65 +378,26 @@ const cagr=r.cagr??100*(Math.pow(r.final/capital,365.25*day/(bars.at(-1).t-bars[
   pendingV2={snapshot,run:{...last,v200:'single',version:'2.0.0',selected:[result],results:[result],all:[result],requested:1,done:1,partial:false,
     audit:{periods:{inSample:[from,to]}},provenance:{runId:crypto.randomUUID(),snapshotId:snapshot.snapshotId,indicatorSchema:2,inputMode}}};
   showTested(pendingV2.run, false);
-  renderEquity(r.equity);
 }renderAnalytics(r,sig,flex,f,t,cfg.rules);$('save').disabled=false;status('Hoàn tất 1 lần test.')}catch(e){if(generation===runGeneration)status('Lỗi: '+e.message)}finally{busy=false;$('run').disabled=false}};
 
 function renderAnalytics(result, signals, flex, from, to, rules) {
-  const html = analytics(result, signals, flex, from, to, rules);
+  const { audit, trades } = analytics(result, signals, flex, from, to, rules);
   const host = $('single-tested');
   if (!host) {
-    $('results').insertAdjacentHTML('beforeend', html);
+    $('results').insertAdjacentHTML('beforeend', audit + trades);
     return;
   }
   const detail = document.createElement('details');
   detail.dataset.testedEvidence = '';
   const summary = document.createElement('summary');
-  summary.textContent = 'Kiểm toán điều kiện và giao dịch';
+  summary.textContent = 'Kiểm toán điều kiện';
   detail.append(summary);
-  detail.insertAdjacentHTML('beforeend', html);
-  host.append(detail);
-}
-
-function renderEquity(equity) {
-  if (equity.length < 2) return;
-  const heading = document.createElement('h3');
-  heading.textContent = 'Đường vốn (USDT)';
-  const canvas = document.createElement('canvas');
-  canvas.setAttribute('role', 'img');
-  canvas.setAttribute('aria-label', 'Đường vốn từ ' + fmt(equity[0].value) + ' đến ' + fmt(equity.at(-1).value) + ' USDT');
-  canvas.width = 800;
-  canvas.height = 220;
-  canvas.style.width = '100%';
-  const ctx = canvas.getContext('2d');
-  const values = equity.map(row => row.value);
-  const low = Math.min(...values);
-  const high = Math.max(...values);
-  ctx.font = '14px system-ui';
-  ctx.fillStyle = '#526b80';
-  ctx.fillText(fmt(high), 5, 18);
-  ctx.fillText(fmt(low), 5, 190);
-  ctx.fillText(equity[0].date, 105, 213);
-  ctx.fillText(equity.at(-1).date, 708, 213);
-  ctx.strokeStyle = '#087b56';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  values.forEach((value, i) => {
-    const x = 105 + i * 680 / (values.length - 1);
-    const y = high === low ? 105 : 185 - (value - low) * 167 / (high - low);
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  });
-  ctx.stroke();
-  const host = $('single-tested');
-  if (!host) {
-    $('results').append(heading, canvas);
-    return;
+  detail.insertAdjacentHTML('beforeend', audit);
+  const tradeBody = host.querySelector(':scope > [data-tested-detail="trades"] > div');
+  tradeBody.innerHTML = trades;
+  for (const opener of tradeBody.querySelectorAll('.trade-table .specbtn')) {
+    opener.onclick = () => openCompactEditor(opener.nextElementSibling, opener, '.trade-table .specbtn');
   }
-  const detail = document.createElement('details');
-  detail.dataset.testedEvidence = '';
-  const summary = document.createElement('summary');
-  summary.textContent = heading.textContent;
-  detail.append(summary, canvas);
   host.append(detail);
 }
 
@@ -455,9 +409,10 @@ const stats=(label,arr,fn)=>{let yes=0,no=0,missing=0;for(const [,v] of arr){con
 let h=`<h3 style="margin-top:16px">Kiểm toán điều kiện</h3><small>${all.length} tuần xác nhận; ${complete.length} đủ dữ liệu; ${eligible.length} đạt bộ lọc chung. Chỉ báo tính trên ${eligible.length} tuần này.</small><div class="scroll"><table><thead><tr><th>Điều kiện</th><th>Đạt</th><th>Không</th><th>Thiếu</th></tr></thead><tbody>`;
 h+=stats('BTC giảm',complete,v=>v.btcDD<=-c.btcDrawdown);h+=c.belowEMA200?stats('Dưới EMA200',complete,v=>v.close<v.ema200):'<tr><td>EMA200</td><td colspan="3">Tắt</td></tr>';
 for(let i=0;i<c.dynamic.length;i++){const q=c.dynamic[i];h+=q.enabled?stats(describeIndicator(q).name+(q.hard?' (bắt buộc)':' (có điểm)'),eligible,v=>v.details[i]?.pass??null):`<tr><td>${esc(describeIndicator(q).name)}</td><td colspan="3">Tắt</td></tr>`}h+=stats('CES ≥ '+c.threshold,eligible,v=>v.score>=c.threshold)+stats('Đủ mọi điều kiện',eligible,v=>v.valid)+'</tbody></table></div><small>Không đạt chỉ báo tính điểm không nhất thiết chặn mua. Các bộ lọc chung tính trên toàn bộ tuần đủ dữ liệu.</small>';
-h+='<h3 style="margin-top:16px">Lịch sử mua / bán</h3>';if(!r.trades.length)return h+'<p>Không có giao dịch.</p>';
+const audit=h;
+h='<h3 style="margin-top:16px">Lịch sử mua / bán</h3>';if(!r.trades.length)return {audit,trades:h+'<p>Không có giao dịch.</p>'};
 h+='<small>Vuốt ngang để xem đầy đủ các cột.</small><div class="scroll"><table class="trade-table"><thead><tr><th>Ngày</th><th>Lệnh</th><th>Giá khớp</th><th>Giá vốn TB</th><th>SL coin</th><th>Tổng<br>(mua/bán)</th><th>Lãi/lỗ</th><th>Chu kỳ</th><th>*</th></tr></thead><tbody>';
-for(const x of r.trades){const v=sig.get(MISCES.monday(Date.parse(x.date+'T00:00:00Z')));const buy=x.action.startsWith('BUY');const cross=(z)=>typeof z==='boolean'?(z?'Có':'Không'):'—';h+=`<tr><td>${esc(x.date)}</td><td style="color:${buy?'#087b56':'#a65314'};font-weight:600">${esc(tradeLabel(x,rules))}</td><td>${fmt(x.price)}</td><td>${fmt(x.avgAfter)}</td><td>${Number.isFinite(x.qty)?fmt(x.qty,8):'—'}</td><td>${fmt(x.qty*x.price)}</td><td>${buy?'—':fmt(x.pnl)}</td><td>${x.cycle}</td><td><button type="button" class="specbtn" aria-label="Xem chỉ báo" onclick="this.nextElementSibling.showModal()">*</button><dialog class="trade-detail"><h3>Chỉ báo · ${esc(tradeLabel(x,rules))} · ${esc(x.date)}</h3>${v?`<small>Ngày xác nhận UTC: ${esc(v.date)}</small><div class="scroll"><table><tbody>${[...v.details.map(d=>[esc(d.name),fmt(d.a)+(Number.isFinite(d.b)?' / '+fmt(d.b):'')+' · '+(!d.enabled?'Tắt':d.pass==null?'Thiếu':d.pass?'Đạt':'Không đạt')+' · '+fmt(d.points)+' điểm']),['CES',fmt(v.score)],['BTC ATH',fmt(v.ath)],['Ngày ATH',esc(v.athDate)],['BTC Close',fmt(v.btcClose)],['BTC giảm',fmt(v.btcDD)+'%'],['EMA200',fmt(v.ema200)]].map(([k,z])=>`<tr><td>${k}</td><td>${z}</td></tr>`).join('')}</tbody></table></div>`:'Chưa có dữ liệu tuần xác nhận.'}<form method="dialog"><button>Đóng</button></form></dialog></td></tr>`}return h+'</tbody></table></div><small>Giá, tổng mua/bán và lãi/lỗ tính bằng USDT. Tổng mua/bán = số lượng coin × giá khớp, chưa tính phí. Phí vẫn được tính vào kết quả. Trượt giá được tính riêng trong giá khớp.</small>';
+for(const x of r.trades){const v=sig.get(MISCES.monday(Date.parse(x.date+'T00:00:00Z')));const buy=x.action.startsWith('BUY');const cross=(z)=>typeof z==='boolean'?(z?'Có':'Không'):'—';h+=`<tr><td>${esc(x.date)}</td><td style="color:${buy?'#087b56':'#a65314'};font-weight:600">${esc(tradeLabel(x,rules))}</td><td>${fmt(x.price)}</td><td>${fmt(x.avgAfter)}</td><td>${Number.isFinite(x.qty)?fmt(x.qty,8):'—'}</td><td>${fmt(x.qty*x.price)}</td><td>${buy?'—':fmt(x.pnl)}</td><td>${x.cycle}</td><td><button type="button" class="specbtn" aria-label="Xem chỉ báo" onclick="this.nextElementSibling.showModal()">*</button><dialog class="trade-detail"><h3>Chỉ báo · ${esc(tradeLabel(x,rules))} · ${esc(x.date)}</h3>${v?`<small>Ngày xác nhận UTC: ${esc(v.date)}</small><div class="scroll"><table><tbody>${[...v.details.map(d=>[esc(d.name),fmt(d.a)+(Number.isFinite(d.b)?' / '+fmt(d.b):'')+' · '+(!d.enabled?'Tắt':d.pass==null?'Thiếu':d.pass?'Đạt':'Không đạt')+' · '+fmt(d.points)+' điểm']),['CES',fmt(v.score)],['BTC ATH',fmt(v.ath)],['Ngày ATH',esc(v.athDate)],['BTC Close',fmt(v.btcClose)],['BTC giảm',fmt(v.btcDD)+'%'],['EMA200',fmt(v.ema200)]].map(([k,z])=>`<tr><td>${k}</td><td>${z}</td></tr>`).join('')}</tbody></table></div>`:'Chưa có dữ liệu tuần xác nhận.'}<form method="dialog"><button>Đóng</button></form></dialog></td></tr>`}return {audit,trades:h+'</tbody></table></div><small>Giá, tổng mua/bán và lãi/lỗ tính bằng USDT. Tổng mua/bán = số lượng coin × giá khớp, chưa tính phí. Phí vẫn được tính vào kết quả. Trượt giá được tính riêng trong giá khớp.</small>'};
 }
 
 function renderFilters() {

@@ -272,7 +272,56 @@ function researchKpis(doc, row) {
   return metrics;
 }
 
-function testedConfiguration(host, run, row, saved) {
+function researchEquity(doc, equity) {
+  if (!Array.isArray(equity) || equity.length < 2) {
+    const text = doc.createElement('p');
+    text.textContent = 'Lượt này chưa có dữ liệu đường vốn.';
+    return text;
+  }
+  const format = value => Number.isFinite(value) ? value.toLocaleString('vi-VN', {
+    minimumFractionDigits: 2, maximumFractionDigits: 2,
+  }) : '—';
+  const canvas = doc.createElement('canvas');
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', 'Đường vốn từ ' + format(equity[0].value) + ' đến ' + format(equity.at(-1).value) + ' USDT');
+  canvas.width = 800;
+  canvas.height = 220;
+  canvas.style.width = '100%';
+  const ctx = canvas.getContext('2d');
+  const values = equity.map(row => row.value);
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  ctx.font = '14px system-ui';
+  ctx.fillStyle = '#526b80';
+  ctx.fillText(format(high), 5, 18);
+  ctx.fillText(format(low), 5, 190);
+  ctx.fillText(equity[0].date, 105, 213);
+  ctx.fillText(equity.at(-1).date, 708, 213);
+  ctx.strokeStyle = '#087b56';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  values.forEach((value, i) => {
+    const x = 105 + i * 680 / (values.length - 1);
+    const y = high === low ? 105 : 185 - (value - low) * 167 / (high - low);
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+  return canvas;
+}
+
+function researchDetail(doc, key, title, content) {
+  const detail = doc.createElement('details');
+  detail.dataset.testedDetail = key;
+  const summary = doc.createElement('summary');
+  summary.textContent = title;
+  const body = doc.createElement('div');
+  body.append(content);
+  detail.append(summary, body);
+  return detail;
+}
+
+function testedConfiguration(host, run, row, saved, panels = {}) {
   const doc = host.ownerDocument;
   const add = (tag, label) => {
     const node = doc.createElement(tag);
@@ -316,6 +365,10 @@ function testedConfiguration(host, run, row, saved) {
     'TP ' + (i+1) + ' · ' + percent(leg.pct) + ' coin · tăng ' + percent(leg.gain))),
     add('p','Trailing ' + percent(rules.trail) + ' · ' + percent(trailingAllocation) + ' coin'));
   trades.append(buy,sell);
+  const equityDetail = panels.equity ?? researchDetail(doc, 'equity', 'Đường vốn (Equity)', researchEquity(doc, row.equity));
+  const tradeDetail = panels.trades ?? researchDetail(doc, 'trades', 'Danh sách giao dịch',
+    row.trades?.length ? add('pre', JSON.stringify(row.trades, null, 2)) :
+      add('p', Array.isArray(row.trades) ? 'Không có giao dịch.' : 'Lượt này chưa có dữ liệu giao dịch.'));
   const follow = add('button', 'Theo dõi trên Overview');
   follow.className = 'mis-tested-action';
   follow.type = 'button';
@@ -340,7 +393,8 @@ function testedConfiguration(host, run, row, saved) {
   });
   host.replaceChildren(heading, metrics, add('h4', 'Bộ chỉ báo'), predicates,
     add('h4', 'Hard Filter · CES ≥ ' + flex.threshold), filters,
-    add('h4', 'Quy tắc mua / bán'), trades, follow, use, feedback);
+    add('h4', 'Quy tắc mua / bán'), trades, equityDetail, tradeDetail,
+    ...(panels.oos ? [panels.oos] : []), follow, use, feedback);
 }
 
 window.MISV200={

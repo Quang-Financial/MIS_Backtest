@@ -221,7 +221,7 @@ async function run(browser, width) {
   }
 }
 
-(async () => {
+async function main() {
   assert.ok(html,'Set MIS_REV2_HTML to the approved reference HTML.');
   if (captures) for (const folder of ['equivalent-rev2','before','after']) await mkdir(path.join(captures,folder),{recursive:true});
   const browser = await chromium.launch({executablePath:await binary.executablePath(),args:binary.args.filter(arg=>arg!=='--single-process')});
@@ -232,4 +232,7 @@ async function run(browser, width) {
   } finally {
     await browser.close();
   }
-})().catch(error => { console.error(error); process.exitCode=1; });
+}
+
+if (require.main === module) main().catch(error => { console.error(error); process.exitCode=1; });
+module.exports = {seed};

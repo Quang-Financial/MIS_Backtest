@@ -105,7 +105,6 @@ function renderAuto(){const {results,selected,done,noTrade,rejected,onlyMDD,only
       for (const sibling of resultsPanel.querySelectorAll('[data-selected]')) sibling.removeAttribute('data-selected');
       button?.closest('tr').setAttribute('data-selected', '');
       if (workspace) {
-        window.parent.MISV200.renderTested(panel, report, row, report === savedVisualRun);
         const oos = document.createElement('details');
         const label = document.createElement('summary');
         label.textContent = 'Kết quả ngoài mẫu';
@@ -113,7 +112,7 @@ function renderAuto(){const {results,selected,done,noTrade,rejected,onlyMDD,only
         value.textContent = row.outOfSample?.buyCount ? 'ROI ' + fmt(row.outOfSample.roi) + '%' :
           row.outOfSample ? 'Không giao dịch' : 'Thiếu dữ liệu';
         oos.append(label, value);
-        panel.append(oos);
+        window.parent.MISV200.renderTested(panel, report, row, report === savedVisualRun, {oos});
       }
       const pre = document.createElement('pre');
       pre.style.whiteSpace = 'pre-wrap';

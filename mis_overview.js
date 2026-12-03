@@ -508,7 +508,7 @@ const MISOverview = (() => {
   }
 
   function candidateTitle(candidate) {
-    if (candidate?.single) return 'Single Test';
+    if (candidate?.single) return 'Single Test · CES-' + candidate.mode;
     return candidate ? (candidate.rank ? 'Top ' + candidate.rank + ' – ' : '') + 'CES-' + candidate.mode + (candidate.historical ? ' · Lịch sử' : '') : 'Cấu hình đang soạn';
   }
 
@@ -633,8 +633,7 @@ const MISOverview = (() => {
     at('observation-config').hidden = true;
     const active = at('active-selection');
     active.hidden = !candidate;
-    active.textContent = candidate ? '✓ ' + (single ? 'Single Test · CES-' + candidate.mode :
-      candidateTitle(candidate)) + ' · ' + selectedRun : '';
+    active.textContent = candidate ? '✓ ' + candidateTitle(candidate) + ' · ' + selectedRun : '';
     at('save-note').hidden = false;
     at('research-link').hidden = false;
     at('candidate-note').textContent = archived ? 'Giữ cấu hình đã chọn ngoài Top 15.' :
