@@ -146,6 +146,74 @@ function describeResearchIndicator(row) {
     ? ' trong ' + display(row.window) + ' nến và vẫn nằm ' + (row.op === 'up' ? 'trên' : 'dưới') + ' tại kỳ chốt' : '') };
 }
 
+function renderDraftSource(section, coin) {
+  const {provenance} = MISStrategy.draftV2(coin);
+  const host = section.querySelector('.mis-draft-source');
+  if (!host) return;
+  const doc = section.ownerDocument;
+  host.replaceChildren();
+  const line = (tag, label) => {
+    const element = doc.createElement(tag);
+    element.textContent = label;
+    host.append(element);
+  };
+  if (!provenance) {
+    line('strong', 'Cấu hình tùy chỉnh');
+    return;
+  }
+  const label = provenance.kind === 'single' ? 'Single Test' :
+    Number.isInteger(provenance.rank) ? 'Top ' + provenance.rank : 'Ứng viên đã lưu';
+  line('strong', label + ' · CES-' + provenance.mode);
+  line('small', provenance.kind === 'single' ? 'Nguồn: Single Test' :
+    'Nguồn: Auto Backtest · Xếp hạng ' + provenance.goal.toUpperCase());
+  line('small', 'Đã lưu ' + new Date(provenance.savedAt).toLocaleString('vi-VN'));
+  line('small', provenance.edited ? 'Đã chỉnh sửa' : 'Theo cấu hình đã lưu');
+}
+
+function mountDraftSource(section, doc) {
+  const title = section.querySelector('h3');
+  title.textContent = 'Cài đặt chiến lược chung';
+  title.tabIndex = -1;
+  const source = doc.createElement('p');
+  source.className = 'mis-draft-source';
+  source.setAttribute('aria-live', 'polite');
+  title.after(source);
+  const coin = doc.getElementById('coin');
+  const update = () => renderDraftSource(section, coin.value);
+  coin.addEventListener('change', update);
+  window.addEventListener('mis-research-draft', event => {
+    if (event.detail.coin === coin.value) update();
+  });
+  update();
+}
+
+async function copyTestedToDraft(run, row, feedback) {
+  const coin = run.coin;
+  if (activeScreen !== 'research' || asset.value !== coin) return;
+  const runId = run.provenance.runId;
+  const candidateId = MISStrategy.candidateId(run, row);
+  const {runs} = await MISV200Journal.read(coin);
+  if (activeScreen !== 'research' || asset.value !== coin) return;
+  const entry = runs.find(item => item.run.provenance.runId === runId);
+  const saved = entry?.run;
+  const chosen = saved && MISStrategy.eligibleInSample(saved)
+    .find(item => MISStrategy.candidateId(saved, item) === candidateId);
+  if (!chosen) throw Error('Cấu hình đã lưu không còn khả dụng.');
+  if (!confirm('Thay cấu hình đang soạn của ' + coin + ' bằng cấu hình đã lưu này?')) return;
+  const draft = MISStrategy.draftV2(coin);
+  const rank = saved.v200 === 'single' ? null : MISStrategy.ranking(saved).rows.indexOf(chosen) + 1;
+  const provenance = {runId, candidateId, kind:saved.v200, mode:saved.mode, rank:rank || null,
+    goal:MISStrategy.viewGoal(saved), savedAt:entry.savedAt, edited:false};
+  MISStrategy.saveV2(coin, {...draft, flex:chosen.flex, mode:saved.mode,
+    rules:{...draft.rules,[saved.mode]:chosen.rules}, provenance});
+  window.MISV200.notifyDraft({coin, copied:true});
+  feedback.textContent = 'Đã nạp cấu hình vào Cài đặt chiến lược chung.';
+  const frame = [...views.values()].find(view => !view.hidden && view.contentDocument === feedback.ownerDocument);
+  const title = frame?.contentDocument?.querySelector('.mis-research-settings h3');
+  title?.focus({preventScroll:true});
+  title?.scrollIntoView({block:'start'});
+}
+
 function testedConfiguration(host, run, row, saved) {
   const doc = host.ownerDocument;
   const add = (tag, label) => {
@@ -201,9 +269,16 @@ function testedConfiguration(host, run, row, saved) {
       feedback.textContent = error.message;
     }
   });
+  const use = add('button', 'Dùng cấu hình để nghiên cứu');
+  use.type = 'button';
+  use.disabled = !saved;
+  use.addEventListener('click', async () => {
+    try { await copyTestedToDraft(run, row, feedback); }
+    catch (error) { feedback.textContent = error.message; }
+  });
   host.replaceChildren(heading, metrics, add('h4', 'Bộ chỉ báo'), predicates,
     add('h4', 'Hard Filter · CES ≥ ' + flex.threshold), filters,
-    add('h4', 'Quy tắc mua / bán'), trades, follow, feedback);
+    add('h4', 'Quy tắc mua / bán'), trades, follow, use, feedback);
 }
 
 window.MISV200={
@@ -433,6 +508,7 @@ function mountAutoStrategyEditor(doc, setup) {
   // The embedded editor uses the same per-asset draft and transaction APIs as Single Test.
   doc.defaultView.MISStrategy = MISStrategy;
   doc.defaultView.MISV200 = window.MISV200;
+  frame.dataset.researchEditor = '';
   frame.addEventListener('load', () => {
     const editor = frame.contentDocument;
     if (!editor?.body) return;
@@ -474,7 +550,7 @@ function mountAutoStrategyEditor(doc, setup) {
   }, { once: true });
   frame.style.cssText = 'width:100%;display:block;border:0';
   frame.src = 'ces_optimizer.html';
-  setup.querySelector('h3').after(frame);
+  setup.querySelector('.mis-draft-source').after(frame);
 }
 
 function refineTool(doc, file) {
@@ -505,7 +581,7 @@ function refineTool(doc, file) {
     result.querySelector('h3').textContent = 'Top 20 qua bộ lọc rủi ro';
     result.querySelector('small').textContent = 'Xếp hạng theo mục tiêu trong mẫu. Kết quả ngoài mẫu chỉ dùng để tham khảo.';
     doc.querySelector('h2').hidden = true;
-    setup.querySelector('h3').textContent = 'Cài đặt nghiên cứu';
+    mountDraftSource(setup, doc);
     get('run').textContent = 'Chạy Auto Research';
     result.prepend(get('status'));
     const aiReport = [...doc.querySelectorAll('body > section')]
@@ -547,6 +623,7 @@ function refineTool(doc, file) {
     auto.addEventListener('click', () => openScreen('research', 'ces_auto.html'));
     settings.append(actions);
     actions.append(run, auto);
+    mountDraftSource(settings, doc);
     result.prepend(get('status'));
     get('journalPanel').closest('section').hidden = true;
     styleResearchGrid(doc);

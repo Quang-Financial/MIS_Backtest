@@ -179,20 +179,47 @@ async function autoStore(value) {
   });
 }
 
+function clearDraftResults(message) {
+  assetRevision++;
+  stopped = true;
+  report = null;
+  savedVisualRun = null;
+  pendingSnapshot = null;
+  $('v200-save').disabled = true;
+  for (const id of ['results','summary','researchAudit','exportSize','candidate-details']) $(id).replaceChildren();
+  document.querySelectorAll('[data-export]').forEach(button => { button.disabled = true; });
+  $('progress').value = 0;
+  $('rank-objectives').hidden = true;
+  selectedResearchCandidate = undefined;
+  status(message);
+}
 if (workspace) {
-  $('coin').addEventListener('change', () => {
-    assetRevision++;
-    report = null;
-    pendingSnapshot=null;
-    $('v200-save').disabled=true;
+  const refreshDraft = () => {
+    const {mode}=workspace.draftV2($('coin').value);
+    if (mode) $('mode').value = mode;
     refreshSearchScope();
-    for (const id of ['results','summary','researchAudit','exportSize','candidate-details']) $(id).replaceChildren();
-    document.querySelectorAll('[data-export]').forEach(button => { button.disabled = true; });
-    $('progress').value = 0;
-    $('rank-objectives').hidden = true;
-    selectedResearchCandidate = undefined;
-    status('Chọn phạm vi hoặc khôi phục báo cáo của tài sản này.');
+  };
+  $('coin').addEventListener('change', () => {
+    clearDraftResults('Chọn phạm vi hoặc khôi phục báo cáo của tài sản này.');
+    refreshDraft();
   });
+  $('mode').addEventListener('change', () => {
+    const coin = $('coin').value;
+    const draft = workspace.draftV2(coin);
+    const provenance = draft.provenance && {...draft.provenance, edited:true};
+    workspace.saveV2(coin,{...draft,mode:$('mode').value,provenance});
+    window.parent.MISV200.notifyDraft({coin,source:window});
+  });
+  window.parent.MISV200.onDraft(event => {
+    if (event.detail.coin !== $('coin').value) return;
+    if (report && report === savedVisualRun && !busy) {
+      status('Đang xem kết quả đã lưu. Cài đặt mới sẽ dùng ở lần chạy sau.');
+    } else {
+      clearDraftResults('Cài đặt đã đổi. Chạy lại để cập nhật kết quả.');
+    }
+    refreshDraft();
+  });
+  window.addEventListener('workspace-visible', refreshDraft);
 }
 const restoreAuto = document.createElement('button');
 restoreAuto.textContent = 'Khôi phục báo cáo gần nhất';

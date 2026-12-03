@@ -50,7 +50,25 @@ function render() {
   update();
 }
 const fmtWeight = value => Number.isFinite(value) ? value.toLocaleString('vi-VN',{maximumFractionDigits:2}) : '—';
-function persist(){if(workspaceStore){const coin=$('coin').value;const state=settings(coin);const saved=workspaceStore.saveV2(coin,{...state,flex:config()});candidate=null;Object.assign(base,saved.flex);$('single-config').value='';invalidateResult();render();renderFilters();window.parent.MISV200.notifyDraft({coin,source:window});return}saveStandaloneResearchDraft({...standaloneResearchDraft(),flex:config()});render()}
+function persist() {
+  if (!workspaceStore) {
+    saveStandaloneResearchDraft({...standaloneResearchDraft(),flex:config()});
+    render();
+    return;
+  }
+  const coin = $('coin').value;
+  const draft = settings(coin);
+  const mode = $('mode').value;
+  const provenance = draft.provenance && {...draft.provenance, edited:true};
+  const saved = workspaceStore.saveV2(coin,{...draft,flex:config(),mode,provenance});
+  candidate = null;
+  Object.assign(base,saved.flex);
+  $('single-config').value = '';
+  invalidateResult();
+  render();
+  renderFilters();
+  window.parent.MISV200.notifyDraft({coin,source:window});
+}
 for(const id of ['threshold','drawdown','emaGate'])$(id).addEventListener('change',()=>{try{persist()}catch(e){loadWorkspaceConfig();status(e.message)}});
 function settings(coin) {
   const draft = workspaceStore.draftV2(coin);
@@ -72,7 +90,8 @@ function loadWorkspaceConfig(){
   $('single-config').replaceChildren(new Option('Bản đang soạn', ''), ...options.map(row =>
     new Option('CES-' + row.mode + (row.rank ? ' · #' + row.rank : ' · Đã lưu') + ' · ' + row.runId.slice(0, 8), row.id)));
   $('single-config').value = candidate?.id ?? '';
-  const {flex}=settings(coin);
+  const {flex,mode}=settings(coin);
+  if (!candidate && mode) $('mode').value = mode;
   Object.assign(base,flex);
   $('threshold').value=flex.threshold;
   $('drawdown').value=flex.btcDrawdown;
@@ -291,7 +310,23 @@ if (workspaceStore) {
     },
   };
   window.parent.MISV200.onDraft(event => {
-    if (event.detail.source !== window && event.detail.coin === $('coin').value && !candidate) {
+    if (event.detail.source === window || event.detail.coin !== $('coin').value) return;
+    if (event.detail.rulesChanged) candidate = null;
+    const label = $('single-tested')?.querySelector('h3');
+    if (event.detail.copied && label) {
+      if (!label.textContent.startsWith('Kết quả đã lưu · ')) {
+        label.textContent = 'Kết quả đã lưu · ' + label.textContent;
+      }
+      const draft = workspaceStore.draftV2($('coin').value);
+      candidate = null;
+      loadWorkspaceConfig();
+      runGeneration++;
+      last = null;
+      pendingV2 = null;
+      $('save').disabled = true;
+      $('mode').value = draft.mode;
+      status('Đã nạp bản nháp. Đang hiển thị kết quả lịch sử.');
+    } else if (!candidate) {
       loadWorkspaceConfig();
       invalidateResult();
     }
@@ -301,7 +336,13 @@ if (workspaceStore) {
     loadWorkspaceConfig();
     invalidateResult();
   });
-  for (const id of ['mode','from','to','capital','fee','slip','usePinned']) {
+  $('mode').addEventListener('change', () => {
+    if (!candidate) {
+      try { persist(); }
+      catch (error) { loadWorkspaceConfig(); status(error.message); }
+    }
+  });
+  for (const id of ['from','to','capital','fee','slip','usePinned']) {
     $(id).addEventListener('change', invalidateResult);
   }
 }

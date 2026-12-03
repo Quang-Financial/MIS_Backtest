@@ -102,6 +102,8 @@
     root.CESDynamic.validateV2(state.flex);
     const rules = Object.fromEntries(['A','B'].map(mode=>[mode,rulesFor(mode,state.rules[mode]).rules]));
     const draft = {flex:copy(state.flex),rules};
+    if (['A','B'].includes(state.mode)) draft.mode = state.mode;
+    if (state.provenance) draft.provenance = copy(state.provenance);
     localStorage.setItem('mis-v200-draft:' + asset, JSON.stringify(draft));
     return draft;
   }
@@ -112,6 +114,12 @@
   }
 
   function save(asset, draft) {
+    if (draft.flex.strategyVersion === 2) {
+      const provenance = draft.provenance && {...draft.provenance, edited:true};
+      const saved = saveV2(asset, {...draft,provenance});
+      root.MISV200?.notifyDraft({coin:asset, rulesChanged:true});
+      return saved;
+    }
     const flex = copy(draft.flex);
     for (const row of flex.dynamic) {
       root.CESDynamic.validate([{ ...row, enabled: true, weight: 1 }], false);
