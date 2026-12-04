@@ -93,8 +93,9 @@
           <div class="overview-card-head">
             <h2 id="decision-title">Kết luận và hành động</h2>
           </div>
-          <p id="overview-decision" role="status" data-state="wait"><strong>WAIT – CHỜ MUA</strong><span>Chờ dữ liệu đã xác nhận.</span></p>
+          <p id="overview-decision" role="status" data-state="wait"><strong>WAIT – CHỜ ĐỦ ĐIỀU KIỆN</strong><span>Chờ dữ liệu đã xác nhận.</span></p>
           <p id="overview-status" role="status">Đang chờ dữ liệu</p>
+          <p id="overview-trade-signal" role="status" hidden></p>
           <span id="overview-eligibility" hidden>Chờ dữ liệu</span>
           <label for="overview-progress">Mức độ đáp ứng điều kiện</label>
           <div class="overview-progress"><progress id="overview-progress" max="3"></progress><strong id="overview-count">—</strong></div>
@@ -109,6 +110,7 @@
           <h3>Trạng thái chiến lược</h3>
           <dl class="overview-decision">
             <dt>Cấu hình theo dõi</dt><dd id="overview-observed">Cấu hình đang soạn</dd>
+            <dt>CES chính thức</dt><dd id="overview-official">Chờ xác nhận chính thức</dd>
             <dt>Kích hoạt giao dịch</dt><dd id="overview-activation">Chưa phê duyệt</dd>
           </dl>
         </section>
