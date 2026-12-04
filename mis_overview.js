@@ -151,12 +151,23 @@ const MISOverview = (() => {
     return row.id ?? index;
   }
 
+  function fearDisplayFor(snapshot, time, live = false) {
+    const source = snapshot?.fearDisplay;
+    if (!source || !Number.isFinite(time)) return;
+    const period = MISV190Data.weekStart(live ? time : time - 1);
+    const expected = live ? Math.floor((time - period) / dayMs) + 1 : 7;
+    const mean = MISV190Data.fearMean(source.daily ?? new Map(), period, expected);
+    return { ...mean, time, live, retrievedAt: source.retrievedAt, error: source.error };
+  }
+
   function renderWeekComparison(confirmed, current) {
     observedLive=current;
-    paintScore('score', confirmed?.signal, Boolean(confirmed && !stalePrice(confirmed.time, confirmed.end)));
+    const showConfirmed = Boolean(confirmed && !stalePrice(confirmed.time, confirmed.end));
+    paintScore('score', confirmed?.signal, showConfirmed);
     const comparison=at('week-comparison');
-    const before=new Map((confirmed?.signal.details ?? []).map((row,i)=>[indicatorIdentity(row,i),row]));
-    const live=new Map((current?.details ?? []).map((row,i)=>[indicatorIdentity(row,i),row]));
+    const before=new Map(((showConfirmed && confirmed.signal.fearDisplay?.details) ||
+      confirmed?.signal.details || []).map((row,i)=>[indicatorIdentity(row,i),row]));
+    const live=new Map((current?.fearDisplay?.details ?? current?.details ?? []).map((row,i)=>[indicatorIdentity(row,i),row]));
     const rows=(observedFlex?.dynamic ?? []).filter(row=>observedFlex.strategyVersion===2||row.type!=='MFI'||row.weight>0);
     const displayed = rows.flatMap((indicator, i) => {
       if (!indicator.enabled) return [];
@@ -175,7 +186,7 @@ const MISOverview = (() => {
     });
     comparison.replaceChildren(...displayed);
     at('indicator-cutoff').textContent=confirmed?' · Xác nhận '+utc(confirmed.time):' · Chờ mốc xác nhận';
-    const points=readiness(observedFlex,current);
+    const points=readiness(observedFlex,current?.fearDisplay ?? current);
     at('readiness').textContent=Number.isFinite(points)?format(points)+' / 100':'N/A';
     const bar = at('readiness-bar');
     bar.hidden = !Number.isFinite(points);
@@ -238,7 +249,8 @@ const MISOverview = (() => {
     const disabledStream = liveSample?.frame === 'W' && ['closed','stale'].includes(liveSample.state);
     const liveAsset = streamed ?? (disabledStream ? null : market?.asset);
     const liveBtc = asset === 'BTC' ? liveAsset : market?.btc;
-    const sentiment = MISV190Data.weeklyFear(basis?.snapshot.observedRows ?? [], now, true);
+    const fearDisplay = fearDisplayFor(basis?.snapshot, now, true);
+    const sentiment = fearDisplay ?? MISV190Data.weeklyFear(basis?.snapshot.observedRows ?? [], now, true);
     let signal;
     let decision = { state: 'missing' };
     if (basis && overviewActive && navigator.onLine &&
@@ -248,10 +260,10 @@ const MISOverview = (() => {
       const { a, b, fear } = basis.snapshot;
       try {
         const provisional = { asset: liveAsset.bar, btc: liveBtc.bar, asOf: now };
-        const evaluate = flex => CESDynamic.signals(a, b, fear, {
-          flex, threshold: flex.threshold, provisional,
+        const evaluate = (flex, fearDisplay) => CESDynamic.signals(a, b, fear, {
+          flex, threshold: flex.threshold, provisional, fearDisplay,
         }).signals.get(now);
-        signal = evaluate(basis.liveFlex);
+        signal = evaluate(basis.liveFlex, fearDisplay);
         if (!basis.historical) decision = MISV190Data.liveDecision({
           signal: basis.liveFlex === basis.flex ? signal : evaluate(basis.flex), now, rules:basis.rules,
           market:{consistent:marketQuote.price>=liveAsset.bar.l&&marketQuote.price<=liveAsset.bar.h,quoteAt:marketQuote.asOf,candleAt:Math.min(liveAsset.asOf,liveBtc.asOf),
@@ -835,17 +847,30 @@ const MISOverview = (() => {
 
   function paintScore(id, signal, allowPartial = false) {
     const node = at(id);
-    const partial = allowPartial && !Number.isFinite(signal?.score) ? fearPartialScore(signal) : null;
-    const value = partial?.points ?? signal?.score;
+    const display = allowPartial ? signal?.fearDisplay : null;
+    const visible = display ?? signal;
+    const partial = allowPartial && !Number.isFinite(visible?.score) ? fearPartialScore(visible) : null;
+    const value = partial?.points ?? visible?.score;
     const available = Number.isFinite(value);
     const card = node.parentElement;
     const note = card.querySelector('.overview-ces-partial');
     node.textContent = (available ? format(value) : 'N/A') + ' / 100';
     card.toggleAttribute('data-missing', !available);
-    card.toggleAttribute('data-partial', Boolean(partial));
-    note.hidden = !partial;
-    note.lastElementChild.textContent = partial ?
-      'Độ phủ ' + format(partial.coverage) + '% · Fear N/A · Đóng góp 0 điểm' : '';
+    card.toggleAttribute('data-partial', Boolean(partial || display?.estimated));
+    note.hidden = !partial && !display;
+    note.firstElementChild.textContent = '* ' + (partial ? 'Thiếu Fear · CES tạm tính' :
+      display?.estimated && available ? 'CES ước tính' : 'Fear & Greed');
+    if (display) {
+      const retrieval = Number.isFinite(display.retrievedAt) ? ' · Tải ' + utc(display.retrievedAt) : '';
+      const issue = display.rejected ? ' · Dữ liệu sai hoặc mâu thuẫn' : display.error ? ' · Dữ liệu không khả dụng' : '';
+      note.lastElementChild.textContent = (display.live ? 'Fear tuần hiện tại' : 'Fear hồi cứu') +
+        ' · ' + display.count + '/' + display.expected + ' ngày' +
+        ' (' + MISV190Data.date(display.from) + '–' + MISV190Data.date(display.until - dayMs) + ')' +
+        (display.count < display.expected ? ' · Chưa đủ ngày' : '') + issue + retrieval;
+    } else {
+      note.lastElementChild.textContent = partial ?
+        'Độ phủ ' + format(partial.coverage) + '% · Fear N/A · Đóng góp 0 điểm' : '';
+    }
   }
 
   const stalePrice = (time, end) => Date.now() - end > 3 * dayMs || Date.now() - time > 8 * dayMs;
@@ -972,8 +997,11 @@ const MISOverview = (() => {
         volumeByTime = volumes;
         updateChart();
         zoneFor(bars);
-        const observedFear = new Map(), observedRows = [];
-        const fearPromise = fearDaily(observedFear, true, observedRows).catch(() => new Map()).then(values => {
+        const observedFear = new Map(), observedRows = [], fearDisplay = {};
+        const fearPromise = fearDaily(observedFear, true, observedRows, fearDisplay).catch(error => {
+          fearDisplay.error = error.message;
+          return new Map();
+        }).then(values => {
           if (ticket === request) {
             observations = observedFear;
             updateChart();
@@ -988,6 +1016,7 @@ const MISOverview = (() => {
         const snapshot = await researchSnapshot(coin,withVolumes,coin === 'BTC' ? withVolumes : btc,
           fearObservations,Infinity,Date.now(),{observedRows});
         if (ticket !== request) return;
+        snapshot.fearDisplay = fearDisplay;
         currentSnapshot = latestMarketSnapshot = snapshot;
         await research;
         if (ticket !== request) return;
@@ -1012,7 +1041,9 @@ const MISOverview = (() => {
     const fear = new Map(snapshot.fear);
     // IndexedDB preserves Map entries, but drops properties added to the Map.
     fear.observedRows = observedRows ?? snapshot.fear.observedRows ?? [];
-    const signals = CESDynamic.signals(a, b, fear, { flex, threshold: flex.threshold }).signals;
+    const cutoff = MISV190Data.weekStart(Math.min(end + dayMs, Date.now()));
+    const fearDisplay = fearDisplayFor(snapshot, cutoff);
+    const signals = CESDynamic.signals(a, b, fear, { flex, threshold: flex.threshold, fearDisplay }).signals;
     const entry = [...signals].filter(([time]) => time <= end + dayMs && time <= Date.now()).at(-1);
     return entry ? { time: entry[0], signal: entry[1], end } : null;
   }

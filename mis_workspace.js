@@ -417,7 +417,8 @@ function researchFearNote(doc, source) {
   details.append(body);
   for (const week of source.partialWeeks ?? []) {
     const item = doc.createElement('p');
-    item.textContent = 'Tuần xác nhận ' + week.cutoff + ' · 6/7 · Thiếu ' + week.missingDate +
+    item.textContent = 'Tuần xác nhận ' + week.cutoff + ' · ' + week.validDates.length +
+      '/7 · Thiếu ' + (week.missingDates ?? [week.missingDate]).join(', ') +
       ' · Ngày dùng: ' + week.validDates.join(', ');
     details.append(item);
   }
@@ -429,7 +430,7 @@ function researchFearLabel(source) {
   const retrieved = source.retrievedAt == null ? 'không tải được' : new Date(source.retrievedAt).toISOString();
   return 'Fear & Greed hồi cứu · ' + source.provider + ' · ' + source.policy + ' · Tải ' + retrieved +
     ' · ' + available + '/' + expected + ' ngày hợp lệ' + (from ? ' (' + from + ' đến ' + to + ')' : '') +
-    (source.partialWeekCount ? ' · ' + source.partialWeekCount + ' tuần dùng trung bình 6 ngày, không điền ngày thiếu' : '') +
+    (source.partialWeekCount ? ' · ' + source.partialWeekCount + ' tuần dùng trung bình trên ngày đã có' : '') +
     '. ' + source.limitation;
 }
 
@@ -464,7 +465,9 @@ function researchFearIssue(snapshot, signals, bars) {
     const reasons = {invalid:'giá trị không hợp lệ',duplicate:'trùng ngày',conflict:'giá trị mâu thuẫn'};
     return 'Thiếu dữ liệu Fear & Greed hồi cứu (' + range + '): ' + (weeks-missing) + '/' + weeks +
       ' tuần đủ, ' + rawDays + '/' + weeks*7 + ' ngày hợp lệ. ' + firstMissingDate +
-      ': ' + (reasons[issue] ?? 'thiếu giá trị') + (snapshot.fearRetro.policy === MISV190Data.researchFearMin6Policy
+      ': ' + (reasons[issue] ?? 'thiếu giá trị') + (snapshot.fearRetro.policy === MISV190Data.researchFearUnifiedPolicy
+        ? '. Tuần UTC đã đóng cần ít nhất một ngày hợp lệ; tuần có dữ liệu sai hoặc mâu thuẫn bị từ chối.'
+        : snapshot.fearRetro.policy === MISV190Data.researchFearMin6Policy
         ? '. Tuần UTC đã đóng cần ít nhất 6 ngày; dữ liệu sai, trùng hoặc mâu thuẫn bị từ chối.'
         : '. Mỗi tuần UTC đã đóng cần đủ 7 ngày hợp lệ.');
   }

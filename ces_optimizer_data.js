@@ -103,7 +103,7 @@ async function fetchFearHistory(announce) {
 const fearProviderInteger = raw => typeof raw === 'number' || (typeof raw === 'string' && /^\d+$/.test(raw.trim()))
   ? Number(raw) : NaN;
 
-async function fearDaily(observedByDate = null, announce = true, capture = null) {
+async function fearDaily(observedByDate = null, announce = true, capture = null, display = null) {
   const { rows, retrievedAt: observedAt } = await fetchFearHistory(announce);
   try {
     if (observedByDate || capture) {
@@ -119,6 +119,16 @@ async function fearDaily(observedByDate = null, announce = true, capture = null)
         }
       }
     }
+    if (display) {
+      display.retrievedAt = observedAt;
+      try {
+        const {daily,issues} = parseResearchFear(rows, observedAt, true);
+        display.daily = daily;
+        for (const [date] of issues) daily.set(date, null);
+      } catch (error) {
+        display.error = error.message;
+      }
+    }
     // Preserve the established CES input contract.
     return new Map(rows.map(row => [MISCES.iso(Number(row.timestamp) * 1000), Number(row.value)])
       .filter(row => Number.isFinite(row[1])));
@@ -127,7 +137,7 @@ async function fearDaily(observedByDate = null, announce = true, capture = null)
   }
 }
 
-function parseResearchFear(rows, retrievedAt) {
+function parseResearchFear(rows, retrievedAt, unique = false) {
   const daily = new Map();
   const issues = new Map();
   for (const row of rows) {
@@ -142,6 +152,7 @@ function parseResearchFear(rows, retrievedAt) {
     if (!Number.isInteger(value) || value < 0 || value > 100) {
       issues.set(date, 'invalid');
     } else if (daily.has(date)) {
+      if (unique && daily.get(date) === value) continue;
       issues.set(date, daily.get(date) === value ? 'duplicate' : 'conflict');
     } else {
       daily.set(date, value);
@@ -154,11 +165,11 @@ function parseResearchFear(rows, retrievedAt) {
 
 async function fetchResearchRetroFear() {
   let retrievedAt = null;
-  const source = { policy:MISV190Data.researchFearMin6Policy, provider:'Alternative.me' };
+  const source = { policy:MISV190Data.researchFearUnifiedPolicy, provider:'Alternative.me' };
   try {
     const history = await fetchFearHistory(true);
     retrievedAt = history.retrievedAt;
-    const {daily,issues} = parseResearchFear(history.rows,retrievedAt);
+    const {daily,issues} = parseResearchFear(history.rows,retrievedAt,true);
     return { fear:daily, evidence:{fearRetro:{...source,retrievedAt,issues}} };
   } catch (error) {
     return { fear:new Map(), evidence:{fearRetro:{...source,retrievedAt,issues:[],error:error.message}} };
@@ -209,7 +220,8 @@ async function researchSnapshot(coin, assetBars, btcBars, fear, requestedEnd = I
   const data = retro ? { fearRetro:{...retro,issues:retro.issues.filter(([date])=>date<=dayLimit)} }
     : evidence ? { observedRows: evidence.observedRows.filter(row => row.observedAt <= now)
     .sort((a,b) => a.day-b.day || a.observedAt-b.observedAt || a.value-b.value) } : {};
-  if (retro?.policy === MISV190Data.researchFearMin6Policy) {
+  const hasCoverage = retro && retro.policy !== MISV190Data.researchFearPolicy;
+  if (hasCoverage) {
     // Keep rejected records distinct from genuinely absent days, including in IndexedDB.
     for (const [date] of data.fearRetro.issues) sentiment.set(date, null);
     data.fearRetro.coverage = [...sentiment].sort(([a],[b]) => a.localeCompare(b))
@@ -222,7 +234,7 @@ async function researchSnapshot(coin, assetBars, btcBars, fear, requestedEnd = I
   }
   if (data.observedRows) sentiment.observedRows = data.observedRows;
   const snapshotId = await researchHash({ schema, coin, cutoff: aligned.end,
-    asset: aligned.a, btc: aligned.b, fear: retro?.policy === MISV190Data.researchFearMin6Policy ? [...sentiment].sort(([a],[b])=>a.localeCompare(b)) : [...sentiment], ...data });
+    asset: aligned.a, btc: aligned.b, fear: hasCoverage ? [...sentiment].sort(([a],[b])=>a.localeCompare(b)) : [...sentiment], ...data });
   return { ...aligned, fear: sentiment, snapshotId, ...(evidence ? { schema, ...data } : {}) };
 }
 
@@ -251,18 +263,20 @@ function researchFearProvenance(snapshot, from, to) {
     if (Number.isInteger(snapshot.fear.get(MISCES.iso(start + i * dayMs)))) available++;
   }
   const partialWeeks = [];
-  if (source.policy === MISV190Data.researchFearMin6Policy) {
+  if (source.coverage) {
     for (let cutoff = firstCutoff; cutoff <= lastCutoff; cutoff += 7 * dayMs) {
       const week = source.coverage[MISCES.iso(cutoff - 7 * dayMs)];
-      if (week?.valid.length === 6 && !week.rejected.length) partialWeeks.push({
-        cutoff: MISCES.iso(cutoff), validDates: week.valid,
-        missingDate: Array.from({length:7}, (_,i)=>MISCES.iso(cutoff - (7-i)*dayMs))
-          .find(date=>!week.valid.includes(date)),
-      });
+      const unified = source.policy === MISV190Data.researchFearUnifiedPolicy;
+      if (!week || week.rejected.length || !week.valid.length || week.valid.length === 7 ||
+          (!unified && week.valid.length !== 6)) continue;
+      const missingDates = Array.from({length:7}, (_,i)=>MISCES.iso(cutoff - (7-i)*dayMs))
+        .filter(date=>!week.valid.includes(date));
+      partialWeeks.push({ cutoff: MISCES.iso(cutoff), validDates: week.valid,
+        ...(unified ? { missingDates } : { missingDate: missingDates[0] }) });
     }
   }
   return { policy:source.policy, provider:source.provider, retrievedAt:source.retrievedAt,
-    ...(source.policy === MISV190Data.researchFearMin6Policy ? {partialWeeks, partialWeekCount:partialWeeks.length} : {}),
+    ...(source.coverage ? {partialWeeks, partialWeekCount:partialWeeks.length} : {}),
     dailyCoverage:{ from:expected ? MISCES.iso(start) : null, to:expected ? MISCES.iso(lastCutoff-dayMs) : null, available, expected },
     limitation:'Chuỗi ngày hồi cứu của nhà cung cấp có thể được hiệu chỉnh sau ngày đánh giá.' };
 }

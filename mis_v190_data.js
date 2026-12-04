@@ -6,45 +6,54 @@
     ((new Date(time).getUTCDay() + 6) % 7) * day;
   const date = time => new Date(time).toISOString().slice(0, 10);
 
-  function sentiment(rows, from, until, asOf, expected) {
-    const values = new Map();
-    const conflicts = new Set();
-    for (const row of rows) {
-      if (!Number.isFinite(row.day) || row.day % day || row.day < from || row.day >= until ||
-          !Number.isFinite(row.observedAt) || row.observedAt < row.day || row.observedAt > asOf ||
-          !Number.isInteger(row.value) || row.value < 0 || row.value > 100) continue;
-      if (values.has(row.day) && values.get(row.day) !== row.value) conflicts.add(row.day);
-      else values.set(row.day, row.value);
+  const validFear = value => Number.isInteger(value) && value >= 0 && value <= 100;
+
+  function fearMean(daily, from, expected) {
+    let sum = 0, count = 0, rejected = 0;
+    for (let i = 0; i < expected; i++) {
+      const key = date(from + i * day);
+      if (!daily.has(key)) continue;
+      const value = daily.get(key);
+      if (!validFear(value)) {
+        rejected++;
+        continue;
+      }
+      sum += value;
+      count++;
     }
-    const count = values.size;
-    return { count, expected, asOf, value: count === expected && expected && !conflicts.size
-      ? [...values.values()].reduce((sum, value) => sum + value, 0) / count : null };
+    return { from, until: from + expected * day, expected, count, rejected,
+      value: count && !rejected ? sum / count : null };
   }
 
   function weeklyFear(rows, asOf, live = false) {
     const start = weekStart(live ? asOf : asOf - 1);
     const expected = live ? Math.floor((asOf - start) / day) + 1 : 7;
-    return sentiment(rows, start, start + expected * day, asOf, expected);
+    const values = new Map();
+    const conflicts = new Set();
+    for (const row of rows) {
+      if (!Number.isFinite(row.day) || row.day % day || row.day < start || row.day >= start + expected * day ||
+          !Number.isFinite(row.observedAt) || row.observedAt < row.day || row.observedAt > asOf ||
+          !validFear(row.value)) continue;
+      const key = date(row.day);
+      if (values.has(key) && values.get(key) !== row.value) conflicts.add(key);
+      else values.set(key, row.value);
+    }
+    for (const key of conflicts) values.set(key, null);
+    const mean = fearMean(values, start, expected);
+    return { count: values.size, expected, asOf, value: mean.count === expected ? mean.value : null };
   }
 
   const researchFearPolicy = 'alternative-me-closed-utc-week-v1';
-
   const researchFearMin6Policy = 'alternative-me-closed-utc-week-min6-v2';
-  const isResearchFearPolicy = policy => policy === researchFearPolicy || policy === researchFearMin6Policy;
+  const researchFearUnifiedPolicy = 'alternative-me-closed-utc-week-unified-v3';
+  const isResearchFearPolicy = policy => policy === researchFearPolicy ||
+    policy === researchFearMin6Policy || policy === researchFearUnifiedPolicy;
 
   function researchRetroWeek(daily, asOf, policy = researchFearPolicy) {
     if (!Number.isFinite(asOf) || !isResearchFearPolicy(policy)) return null;
-    const closedAt = weekStart(asOf);
-    let sum = 0, count = 0;
-    for (let time = closedAt - week; time < closedAt; time += day) {
-      const key = date(time);
-      if (!daily.has(key) && policy === researchFearMin6Policy) continue;
-      const value = daily.get(key);
-      if (!Number.isInteger(value) || value < 0 || value > 100) return null;
-      sum += value;
-      count++;
-    }
-    return count >= 6 ? sum / count : null;
+    const minimum = policy === researchFearPolicy ? 7 : policy === researchFearMin6Policy ? 6 : 1;
+    const mean = fearMean(daily, weekStart(asOf) - week, 7);
+    return mean.count >= minimum ? mean.value : null;
   }
 
   function mfiSeries(bars, frame, period, calculate) {
@@ -99,7 +108,7 @@
     return { state: 'buy', leg: position.filled + 1, pct: next.pct };
   }
 
-  const api = { weekStart, weeklyFear, researchFearPolicy, researchFearMin6Policy, isResearchFearPolicy, researchRetroWeek, mfiSeries, withVolume, liveDecision, date };
+  const api = { weekStart, weeklyFear, fearMean, researchFearPolicy, researchFearMin6Policy, researchFearUnifiedPolicy, isResearchFearPolicy, researchRetroWeek, mfiSeries, withVolume, liveDecision, date };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MISV190Data = api;
 })(globalThis);
